@@ -17,7 +17,7 @@ With Docker and Compose v2 installed, run these commands from the repository roo
 ```bash
 docker compose build api
 docker compose run --rm prepare
-docker compose up -d api grafana
+docker compose up -d --wait api grafana
 docker compose exec api python -m wellmonitor.replay --stream exam-demo
 ```
 

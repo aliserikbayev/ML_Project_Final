@@ -22,7 +22,7 @@ jobs:
           docker compose run --rm prepare
       - name: Replay through FastAPI, PostgreSQL and Grafana
         run: |
-          docker compose up -d api grafana
+          docker compose up -d --wait api grafana
           curl --retry 50 --retry-delay 2 --retry-connrefused -fsS http://localhost:8000/health
           docker compose exec -T api python -m wellmonitor.replay --stream ci-demo
           curl -fsS http://localhost:8000/streams/ci-demo/alerts | jq -e 'length > 0 and (.[0].reason | length > 0)'

@@ -19,7 +19,7 @@ services:
       - well-db:/var/lib/postgresql/data
       - ./deploy/init.sql:/docker-entrypoint-initdb.d/reader.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U monitor -d wells"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U monitor -d wells"]
       interval: 3s
       retries: 20
       timeout: 3s
@@ -30,6 +30,11 @@ services:
     volumes:
       - ./artifacts:/app/artifacts:ro
       - ./data/raw:/app/data/raw:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      interval: 3s
+      timeout: 4s
+      retries: 30
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -37,6 +42,11 @@ services:
         condition: service_healthy
   grafana:
     image: grafana/grafana:12.2.1
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 3s
+      timeout: 4s
+      retries: 30
     ports:
       - "127.0.0.1:3000:3000"
     environment:
