@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local data, fitted models and monitoring state
+/data/raw/
+/artifacts/
+/mlruns/
+/monitor.db*

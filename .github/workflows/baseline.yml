@@ -1,0 +1,36 @@
+name: Baseline checks
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test-and-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Regression tests
+        run: |
+          pip install -r requirements.txt pytest httpx
+          python -m pytest -q
+      - name: Train the pinned cohort in the serving image
+        run: |
+          docker compose build api
+          docker compose run --rm prepare
+      - name: Replay through FastAPI, PostgreSQL and Grafana
+        run: |
+          docker compose up -d --wait api grafana
+          curl --retry 50 --retry-delay 2 --retry-connrefused -fsS http://localhost:8000/health
+          docker compose exec -T api python -m wellmonitor.replay --stream ci-demo
+          curl -fsS http://localhost:8000/streams/ci-demo/alerts | jq -e 'length > 0 and (.[0].reason | length > 0)'
+          curl --retry 30 --retry-delay 2 --retry-connrefused -fsS http://localhost:3000/api/health
+          curl -fsS http://localhost:3000/api/dashboards/uid/well-replay | jq -e '.dashboard.panels | length == 3'
+          curl -fsS http://localhost:3000/api/ds/query -H 'Content-Type: application/json' \
+            -d '{"from":"0","to":"2000000000000","queries":[{"refId":"A","datasource":{"uid":"well-db","type":"grafana-postgresql-datasource"},"format":"table","rawSql":"SELECT count(*) AS n FROM alerts","intervalMs":1000,"maxDataPoints":100}]}' \
+            | jq -e '.results.A.frames[0].data.values[0][0] > 0'
+      - name: Inspect failed services
+        if: failure()
+        run: docker compose logs --tail=60 api postgres grafana

@@ -1,0 +1,61 @@
+"""Replay a held-out recording into FastAPI without sending labels or future data."""
+import argparse
+import json
+import time
+import uuid
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+import pandas as pd
+
+from .data import SENSORS, manifest, read_record
+
+
+def replay(args):
+    options = [r for r in manifest() if r["split"] == "test"]
+    if args.list:
+        for row in options:
+            print(row["path"])
+        return
+    if args.record:
+        record = next((r for r in options if r["path"] == args.record), None)
+        if not record:
+            raise SystemExit("Choose a held-out path printed by --list.")
+    else:
+        record = next(r for r in options if r["event"] == "2")
+    frame = read_record(record)
+    stream = args.stream or uuid.uuid4().hex
+    print(f"Replaying {record['path']} as {stream}", flush=True)
+    batch_size = 1 if args.pace else args.batch_size
+    opened = 0
+    for start in range(0, len(frame), batch_size):
+        chunk = frame.iloc[start:start + batch_size]
+        readings = [dict(ts=int(ts), sensors={s: None if pd.isna(row[s]) else float(row[s])
+                                              for s in SENSORS}) for ts, row in chunk.iterrows()]
+        body = json.dumps(dict(well=record["well"], readings=readings)).encode()
+        req = Request(f"{args.api.rstrip('/')}/streams/{stream}/batches/{start}", data=body,
+                      headers={"Content-Type": "application/json"})
+        with urlopen(req, timeout=120) as response:
+            result = json.load(response)
+        for alert in result["alerts"]:
+            print(f"{pd.to_datetime(alert['ts'], unit='s', utc=True)} | {alert['reason']}", flush=True)
+            opened += 1
+        if args.pace:
+            time.sleep(args.pace)
+    query = urlencode({"var-stream": stream, "from": int(frame.index[0])*1000,
+                       "to": int(frame.index[-1])*1000})
+    print(f"{len(frame)} readings, {opened} alerts. Grafana: http://localhost:3000/d/well-replay/?{query}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--list", action="store_true")
+    parser.add_argument("--record")
+    parser.add_argument("--api", default="http://127.0.0.1:8000")
+    parser.add_argument("--stream", help="Stable replay ID to resume or inspect")
+    parser.add_argument("--batch-size", type=int, choices=range(1, 501), metavar="1..500", default=200)
+    parser.add_argument("--pace", type=float, default=0, help="Seconds to wait after each reading")
+    args = parser.parse_args()
+    if args.pace < 0:
+        parser.error("--pace must be non-negative")
+    replay(args)

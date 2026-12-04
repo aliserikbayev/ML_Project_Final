@@ -1,0 +1,64 @@
+{
+  "scored_labeled_windows": 5269,
+  "threshold": 0.46942699022094353,
+  "anomaly_average_precision": 0.880307849217248,
+  "macro_f1": 0.26201186305834073,
+  "per_class": {
+    "0": {
+      "precision": 0.5,
+      "recall": 0.0024764735017335313,
+      "f1-score": 0.0049285362247412515,
+      "support": 2019.0
+    },
+    "2": {
+      "precision": 0.16277128547579298,
+      "recall": 1.0,
+      "f1-score": 0.2799712849964106,
+      "support": 390.0
+    },
+    "4": {
+      "precision": 0.5008732099196647,
+      "recall": 0.5013986013986014,
+      "f1-score": 0.5011357679538704,
+      "support": 2860.0
+    }
+  },
+  "false_alerts": 4,
+  "normal_well_hours": 5.608333333333333,
+  "false_alerts_per_normal_well_hour": 0.7132243684992571,
+  "missed_events": 3,
+  "event_records": 5,
+  "event_timing": [
+    {
+      "path": "dataset/2/WELL-00010_20171218180131.parquet",
+      "event": 2,
+      "first_alert_delay_s": null,
+      "lead_to_established_s": null
+    },
+    {
+      "path": "dataset/4/WELL-00004_20140804190012.parquet",
+      "event": 4,
+      "first_alert_delay_s": 130,
+      "lead_to_established_s": null
+    },
+    {
+      "path": "dataset/4/WELL-00004_20140804210008.parquet",
+      "event": 4,
+      "first_alert_delay_s": 3020,
+      "lead_to_established_s": null
+    },
+    {
+      "path": "dataset/4/WELL-00010_20180416070150.parquet",
+      "event": 4,
+      "first_alert_delay_s": null,
+      "lead_to_established_s": null
+    },
+    {
+      "path": "dataset/4/WELL-00010_20180416090133.parquet",
+      "event": 4,
+      "first_alert_delay_s": null,
+      "lead_to_established_s": null
+    }
+  ],
+  "model_sha256": "d581d003bde177a9e68cfb9ac6e9c47c54694a384d9637a957761af4e40ece63"
+}
