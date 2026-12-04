@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: Wells
+    folder: Well monitoring
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

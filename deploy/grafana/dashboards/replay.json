@@ -1,0 +1,122 @@
+{
+  "uid": "well-replay",
+  "title": "Oil well replay",
+  "schemaVersion": 40,
+  "timezone": "utc",
+  "refresh": "5s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "stream",
+        "label": "Replay",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "well-db"
+        },
+        "query": "SELECT id AS __text, id AS __value FROM streams ORDER BY last_ts DESC",
+        "definition": "SELECT id AS __text, id AS __value FROM streams ORDER BY last_ts DESC",
+        "refresh": 1,
+        "sort": 0
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Well pressure (MPa)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "well-db"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "well-db"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT to_timestamp(ts) AS time, (sensors->>'P-PDG')::double precision / 1e6 AS \"Downhole\", (sensors->>'P-TPT')::double precision / 1e6 AS \"Production tree\" FROM readings WHERE stream = ${stream:sqlstring} AND $__unixEpochFilter(ts) ORDER BY ts"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Anomaly score and alert threshold",
+      "type": "timeseries",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "well-db"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "well-db"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT to_timestamp(ts) AS time, score, (SELECT threshold FROM streams WHERE id = ${stream:sqlstring}) AS threshold FROM readings WHERE stream = ${stream:sqlstring} AND $__unixEpochFilter(ts) AND score IS NOT NULL ORDER BY ts"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Alerts and model reasoning",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "well-db"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "well-db"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT to_timestamp(ts) AS \"Alert time\", round(score::numeric,4) AS \"Anomaly score\", reason AS \"Evidence\" FROM alerts WHERE stream = ${stream:sqlstring} AND $__unixEpochFilter(ts) ORDER BY ts DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "cellOptions": {
+              "type": "auto",
+              "wrapText": true
+            }
+          }
+        },
+        "overrides": []
+      }
+    }
+  ]
+}
