@@ -227,3 +227,4 @@ __marimo__/
 /artifacts/
 /mlruns/
 /monitor.db*
+/mlflow.db*

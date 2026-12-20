@@ -54,7 +54,7 @@ Activate the same environment in a second terminal. Run `python -m wellmonitor.r
 For all five candidates on Linux x86-64, install the additional packages in the same environment. Add `--mlflow` to training to log a run per candidate, including validation and test metrics, the evaluation JSON and the selected model. Set `MLFLOW_TRACKING_URI` to your tracking server. Then restart the API to load the new model.
 
 ```bash
-pip install -r requirements-full.txt mlflow
+pip install -r requirements-full.txt 'mlflow>=3,<4'
 pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu
 python -m wellmonitor.train --full --mlflow
 ```
@@ -79,4 +79,4 @@ The [manifest](data/manifest.csv) pins real records from [Petrobras 3W 2.0.0](ht
 
 A request can contain a single reading, for example `{"well":"WELL-00010","readings":[{"ts":1513620091,"sensors":{"P-PDG":12000000,"T-TPT":55.2}}]}`. Missing sensors may be omitted or encoded as null. Each stream belongs to one well and model version. Reusing a batch ID with identical data is safe. A conflicting retry or overlapping timestamp receives HTTP 409. A valid continuous window is required before a prediction appears.
 
-Run `pip install pytest httpx` and `python -m pytest -q` for the regression tests. CI additionally trains on the pinned recordings, replays through the PostgreSQL-backed API, and queries the stored alerts through Grafana.
+Run `pip install pytest httpx` and `python -m pytest -q` for the regression tests. CI additionally trains on the pinned recordings, checks all five MLflow runs and the saved model checksum, replays through the PostgreSQL-backed API, and queries the stored alerts through Grafana.

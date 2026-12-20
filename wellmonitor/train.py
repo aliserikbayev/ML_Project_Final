@@ -103,6 +103,14 @@ def log_run(name, result, work, selected):
             mlflow.log_artifacts(work)
 
 
+def log_comparison(report, work):
+    import mlflow
+    experiment = mlflow.set_experiment("Petrobras 3W comparison")
+    for name, result in report["models"].items():
+        log_run(name, result, work, name == report["selected"])
+    return experiment.experiment_id
+
+
 def run(track=False, full=False):
     rows = manifest()
     groups = {k: [r for r in rows if r["split"] == k] for k in ("train", "validation", "test")}
@@ -152,10 +160,7 @@ def run(track=False, full=False):
         report["manifest_sha256"] = hashlib.sha256((ROOT / "data/manifest.csv").read_bytes()).hexdigest()
         (work / "metrics.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
         if track:
-            import mlflow
-            mlflow.set_experiment("Petrobras 3W comparison")
-            for name in names:
-                log_run(name, results[name], work, name == winner)
+            log_comparison(report, work)
         for result in (work / "metrics.json", work / "model.joblib"):
             os.replace(result, ARTIFACTS / result.name)
     print("SPLITS", json.dumps(profiles))

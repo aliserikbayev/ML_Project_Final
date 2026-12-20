@@ -25,6 +25,10 @@ jobs:
           name: comparison
           path: artifacts/metrics.json
           if-no-files-found: error
+      - name: Verify metrics and model retrieval in MLflow
+        run: |
+          python -m pip install 'mlflow>=3,<4'
+          python - < tests/check_tracking.py
       - name: Replay through FastAPI, PostgreSQL and Grafana
         run: |
           docker compose up -d --wait api grafana
