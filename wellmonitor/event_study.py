@@ -92,9 +92,22 @@ def short(metrics):
             if k not in ("event_timing", "per_class", "confusion_matrix")}
 
 
-def run(track=False):
+def stage_metrics(metrics):
+    """Separate binary detection from typing on correctly detected abnormal windows."""
+    cm = np.asarray(metrics["confusion_matrix"])
+    detected = int(cm[1:, 1:].sum())
+    positives = int(cm[1:].sum())
+    flagged = int(cm[:, 1:].sum())
+    correct = int(np.trace(cm[1:, 1:]))
+    return dict(anomaly_recall=detected / positives if positives else None,
+                anomaly_precision=detected / flagged if flagged else None,
+                type_accuracy_on_detected=correct / detected if detected else None,
+                detected_abnormal_windows=detected, correctly_typed_windows=correct)
+
+
+def run(track=False, *, developer=develop, destination=DESTINATION, two_stage=False):
     original, expanded = manifest(), manifest(expanded=True)
-    winner, models, results, traces, profiles = develop(original, expanded)
+    winner, models, results, traces, profiles = developer(original, expanded)
     print("Locked event study selection", winner, flush=True)
 
     previous = [r for r in original if r["split"] == "test"]
@@ -102,26 +115,42 @@ def run(track=False):
     fresh, excluded = nonoverlapping(previous, additions)
     selection = {name: objective(row["validation"]) for name, row in results.items()}
     print("EVENT_SELECTION", json.dumps(selection))
-    for split, rows in (("fresh", fresh), ("test", previous)):
-        x, _, timeline, profiles[split] = collect(rows)
+    cohorts = {"fresh": fresh, "test": previous}
+    extra = {}
+    files = ["manifest.csv", "event_additions.csv"]
+    if two_stage:
+        new = manifest(two_stage=True)[len(expanded):]
+        # Even files excluded by the previous study cannot be reused as new evidence.
+        flow, overlap = nonoverlapping(previous + additions, new)
+        cohorts["flow"] = flow
+        files.append("flow_holdout.csv")
+        extra = dict(flow_paths=[row["path"] for row in flow], flow_excluded=overlap,
+                     detector_view=models[winner]["gate"]["view"], event_view=models[winner]["view"])
+        print("FLOW_OVERLAP", json.dumps(overlap))
+    for split, rows in cohorts.items():
+        x, _, timeline, profiles[split] = collect(rows, local=two_stage)
         for name, bundle in models.items():
             results[name][split] = summarize(timeline, *predict(bundle, x), bundle["threshold"])
         del x, timeline
     for name, comparisons in results.items():
         for split, metrics in comparisons.items():
+            if two_stage:
+                metrics.update(stage_metrics(metrics))
             print("EVENT_RESULT", name, split, json.dumps(short(metrics)))
     print("EVENT_PROFILES", json.dumps(profiles))
     print("EVENT_OVERLAP", json.dumps(excluded))
     for name in ("baseline", winner):
         print("FRESH_TIMING", name, json.dumps(results[name]["fresh"]["event_timing"]))
+        if two_stage:
+            print("FLOW_TIMING", name, json.dumps(results[name]["flow"]["event_timing"]))
 
     report = dict(dataset=PIN, selected=winner, splits=profiles, models=results,
                   selection=selection, validation_search=traces, excluded_overlap=excluded,
                   fresh_paths=[r["path"] for r in fresh],
                   manifests={filename: hashlib.sha256((ROOT / "data" / filename).read_bytes()).hexdigest()
-                             for filename in ("manifest.csv", "event_additions.csv")})
-    DESTINATION.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=DESTINATION) as temp:
+                             for filename in files}, **extra)
+    destination.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=destination) as temp:
         work = Path(temp)
         joblib.dump(models[winner], work / "model.joblib", compress=3)
         with (work / "model.joblib").open("rb") as file:
@@ -131,7 +160,7 @@ def run(track=False):
         if track:
             log_comparison(report, work)
         for filename in ("metrics.json", "results.md", "model.joblib"):
-            os.replace(work / filename, DESTINATION / filename)
+            os.replace(work / filename, destination / filename)
 
 
 def render(report):
@@ -139,8 +168,14 @@ def render(report):
     lines = ["# Early warning evaluation", "",
              f"Validation selected **{selected}**. The standard demo stays separate.",
              "The new files come from previously held-out wells. They do not add new wells."]
-    for split, title in (("fresh", "Unused recordings"), ("test", "Earlier test recordings"),
-                         ("validation", "Expanded validation")):
+    groups = [("fresh", "Additional test recordings"), ("test", "Original test recordings"),
+              ("validation", "Expanded validation")]
+    if "flow_paths" in report:
+        groups.insert(0, ("flow", "New flow instability and normal recordings"))
+        lines.extend(["", f"The detector uses {report['detector_view']} features and the classifier "
+                      f"uses {report['event_view']} features.",
+                      f"The overlap check excluded {len(report['flow_excluded'])} flow study files."])
+    for split, title in groups:
         p = report["splits"][split]
         e = report["models"][selected][split]
         lines.extend(["", "## " + title, "",
@@ -157,7 +192,7 @@ def render(report):
                          f"| {r['false_alerts_per_normal_well_hour']:.3f} |")
     lines.extend(["", "Early means a new alarm during the labeled transition. "
                   "Only recordings with both phases count toward this measure.",
-                  f"Excluded {len(report['excluded_overlap'])} new files with overlapping time bins."])
+                  f"Excluded {len(report['excluded_overlap'])} additional test files with overlapping time bins."])
     return "\n".join(lines) + "\n"
 
 

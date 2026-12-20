@@ -1,5 +1,6 @@
 """Read back every candidate and the selected model from an isolated MLflow store."""
 from contextlib import chdir
+import argparse
 import hashlib
 import json
 import tempfile
@@ -39,6 +40,12 @@ def check(directory, expected_models, splits):
 
 
 if __name__ == "__main__":
-    check(ARTIFACTS, set(FULL), ("validation", "test"))
-    check(ARTIFACTS / "robustness", set(FULL + VARIANTS),
-          ("validation", "validation_outage", "test"))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--two-stage", action="store_true")
+    if parser.parse_args().two_stage:
+        from wellmonitor.two_stage import DESTINATION, PAIRS
+        check(DESTINATION, {"baseline", "joint", *PAIRS}, ("validation", "test", "fresh", "flow"))
+    else:
+        check(ARTIFACTS, set(FULL), ("validation", "test"))
+        check(ARTIFACTS / "robustness", set(FULL + VARIANTS),
+              ("validation", "validation_outage", "test"))

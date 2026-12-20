@@ -40,14 +40,21 @@ def clean_sensors(frame):
     return frame.where(frame.abs() < MAX_MAGNITUDE)
 
 
-def manifest(expanded=False):
+def manifest(expanded=False, two_stage=False):
     rows = []
     files = ["manifest.csv"]
-    if expanded:
+    if expanded or two_stage:
         files.append("event_additions.csv")
+    if two_stage:
+        files.append("flow_holdout.csv")
     for name in files:
         with (ROOT / "data" / name).open() as file:
-            rows.extend(csv.DictReader(file))
+            extra = list(csv.DictReader(file))
+        if name == "flow_holdout.csv":
+            test_wells = {r["well"] for r in rows if r["split"] == "test"}
+            if any(r["split"] != "test" or r["well"] not in test_wells for r in extra):
+                raise ValueError("Flow check must use existing test wells only")
+        rows.extend(extra)
     return validate_manifest(rows)
 
 
@@ -110,8 +117,8 @@ def fetch_one(row, source):
         tmp.unlink(missing_ok=True)
 
 
-def fetch(source=None, expanded=False):
-    rows = manifest(expanded)
+def fetch(source=None, expanded=False, two_stage=False):
+    rows = manifest(expanded, two_stage)
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(lambda row: fetch_one(row, source), rows))
     print(f"Verified {len(rows)} Petrobras records from {PIN[:9]}")
@@ -133,5 +140,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", type=Path, help="Local checkout of the pinned 3W release")
     parser.add_argument("--expanded", action="store_true", help="Include the event study recordings")
+    parser.add_argument("--two-stage", action="store_true", help="Include the flow holdout and expanded cohort")
     args = parser.parse_args()
-    fetch(args.source, expanded=args.expanded)
+    fetch(args.source, expanded=args.expanded, two_stage=args.two_stage)

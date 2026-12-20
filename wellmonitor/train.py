@@ -23,7 +23,7 @@ LIGHT = ("isolation_forest", "random_forest")
 FULL = (*LIGHT, "xgboost", "catboost", "lstm")
 
 
-def collect(rows, training=False, outage=False):
+def collect(rows, training=False, outage=False, local=False):
     frames, targets, records = [], [], []
     missing = Counter()
     samples = 0
@@ -34,7 +34,7 @@ def collect(rows, training=False, outage=False):
             frame = frame.assign(**{OUTAGE_SENSOR: np.nan})
         missing.update(frame[list(SENSORS)].isna().sum().to_dict())
         samples += len(frame)
-        x = window_features(frame)
+        x = window_features(frame, local=local)
         y = labels(frame["class"].reindex(x.index))
         if training:
             # Bound the influence and memory cost of exceptionally long recordings.
@@ -115,6 +115,8 @@ def log_run(name, result, work, selected):
 def log_comparison(report, work):
     import mlflow
     title = "Petrobras 3W event study" if "fresh_paths" in report else "Petrobras 3W comparison"
+    if "flow_paths" in report:
+        title = "Petrobras 3W two-stage study"
     experiment = mlflow.set_experiment(title)
     for name, result in report["models"].items():
         log_run(name, result, work, name == report["selected"])
