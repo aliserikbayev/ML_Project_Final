@@ -1,11 +1,14 @@
-"""Fetch and read the pinned public Petrobras 3W baseline cohort."""
+"""Fetch and read the pinned public Petrobras 3W benchmark cohort."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import csv
 import hashlib
 import os
 from pathlib import Path
 import shutil
 import tempfile
+import time
+from urllib.error import URLError
 from urllib.request import urlopen
 
 import numpy as np
@@ -16,14 +19,37 @@ ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "data/raw"
 ARTIFACTS = ROOT / "artifacts"
 SENSORS = ("P-PDG", "P-TPT", "P-MON-CKP", "T-TPT", "QGL", "ABER-CKP")
-EVENTS = {0: "Normal operation", 2: "Spurious closure of downhole safety valve",
-          4: "Flow instability"}
+EVENTS = {
+    0: "Normal operation",
+    1: "Abrupt increase in basic sediment and water",
+    2: "Spurious closure of downhole safety valve",
+    3: "Severe slugging",
+    4: "Flow instability",
+    5: "Rapid productivity loss",
+    6: "Quick restriction in production choke",
+    7: "Scaling in production choke",
+    8: "Hydrate in production line",
+    9: "Hydrate in service line",
+}
 STEP = 10
 
 
 def manifest():
     with (ROOT / "data/manifest.csv").open() as file:
-        return list(csv.DictReader(file))
+        rows = list(csv.DictReader(file))
+    assignments = {}
+    seen = set()
+    for row in rows:
+        well, split = row["well"], row["split"]
+        path = Path(row["path"])
+        if (split not in {"train", "validation", "test"} or path in seen
+                or path.parent != Path("dataset") / row["event"]
+                or path.name.split("_")[0] != well or int(row["event"]) not in EVENTS):
+            raise ValueError(f"Invalid manifest row: {row}")
+        if assignments.setdefault(well, split) != split:
+            raise ValueError(f"Well present in more than one split: {well}")
+        seen.add(path)
+    return rows
 
 
 def git_blob(path):
@@ -34,30 +60,48 @@ def git_blob(path):
     return digest.hexdigest()
 
 
-def fetch(source=None):
-    for row in manifest():
-        relative = row["path"]
-        dest = RAW / relative
-        if dest.exists() and git_blob(dest) == row["git_blob"]:
-            continue
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as output:
-            tmp = Path(output.name)
+def download(relative, tmp):
+    url = f"https://raw.githubusercontent.com/petrobras/3W/{PIN}/{relative}"
+    for attempt in range(4):
         try:
-            reader = ((source / relative).open("rb") if source else
-                      urlopen(f"https://raw.githubusercontent.com/petrobras/3W/{PIN}/{relative}", timeout=90))
-            with reader, tmp.open("wb") as file:
+            with urlopen(url, timeout=90) as reader, tmp.open("wb") as file:
                 shutil.copyfileobj(reader, file)
-            if git_blob(tmp) != row["git_blob"]:
-                raise ValueError(f"Unexpected file contents: {relative}")
-            os.replace(tmp, dest)
-        finally:
-            tmp.unlink(missing_ok=True)
+            return
+        except (URLError, TimeoutError):
+            if attempt == 3:
+                raise
+            time.sleep(2 ** attempt)
+
+
+def fetch_one(row, source):
+    relative = row["path"]
+    dest = RAW / relative
+    if dest.exists() and git_blob(dest) == row["git_blob"]:
+        return
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as output:
+        tmp = Path(output.name)
+    try:
+        if source:
+            shutil.copyfile(source / relative, tmp)
+        else:
+            download(relative, tmp)
+        if git_blob(tmp) != row["git_blob"]:
+            raise ValueError(f"Unexpected file contents: {relative}")
+        os.replace(tmp, dest)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def fetch(source=None):
+    rows = manifest()
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(lambda row: fetch_one(row, source), rows))
     print(f"Verified {len(manifest())} Petrobras records from {PIN[:9]}")
 
 
 def read_record(row):
-    data = pd.read_parquet(RAW / row["path"])
+    data = pd.read_parquet(RAW / row["path"], columns=[*SENSORS, "class", "timestamp"])
     time = pd.to_datetime(data.pop("timestamp") if "timestamp" in data else data.index, utc=True)
     data.index = pd.DatetimeIndex(time).as_unit("s").asi8
     data = data.sort_index(kind="stable")

@@ -1,11 +1,11 @@
-name: Baseline checks
+name: Well monitoring benchmark
 on: [push, workflow_dispatch]
 permissions:
   contents: read
 jobs:
   test-and-replay:
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -20,11 +20,16 @@ jobs:
         run: |
           docker compose build api
           docker compose run --rm prepare
+      - uses: actions/upload-artifact@v4
+        with:
+          name: comparison
+          path: artifacts/metrics.json
+          if-no-files-found: error
       - name: Replay through FastAPI, PostgreSQL and Grafana
         run: |
           docker compose up -d --wait api grafana
           curl --retry 50 --retry-delay 2 --retry-connrefused -fsS http://localhost:8000/health
-          docker compose exec -T api python -m wellmonitor.replay --stream ci-demo
+          docker compose exec -T api python -m wellmonitor.replay --demo --stream ci-demo
           curl -fsS http://localhost:8000/streams/ci-demo/alerts | jq -e 'length > 0 and (.[0].reason | length > 0)'
           curl --retry 30 --retry-delay 2 --retry-connrefused -fsS http://localhost:3000/api/health
           curl -fsS http://localhost:3000/api/dashboards/uid/well-replay | jq -e '.dashboard.panels | length == 3'

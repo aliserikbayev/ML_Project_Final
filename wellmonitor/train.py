@@ -1,5 +1,6 @@
-"""Fit on training wells, select the threshold on validation, evaluate test wells once."""
+"""Compare models on disjoint wells and export the validation winner for serving."""
 import argparse
+from collections import Counter
 import hashlib
 import json
 import os
@@ -11,120 +12,163 @@ import numpy as np
 import pandas as pd
 from sklearn.ensemble import IsolationForest, RandomForestClassifier
 from sklearn.impute import SimpleImputer
-from sklearn.metrics import average_precision_score, classification_report, precision_recall_curve
 
-from .data import ARTIFACTS, EVENTS, PIN, STEP, manifest, read_record
-from .features import window_features
+from .data import ARTIFACTS, EVENTS, PIN, ROOT, SENSORS, STEP, manifest, read_record
+from .evaluation import labels, summarize, tune
+from .features import FEATURES, MASKS, SEQUENCE, window_features
 from .model import predict
 
+LIGHT = ("isolation_forest", "random_forest")
+FULL = (*LIGHT, "xgboost", "catboost", "lstm")
 
-def labels(raw):
-    return raw.where(raw < 100, raw - 100)
 
-
-def collect(records):
-    xs, ys = [], []
-    for record in records:
-        frame = read_record(record)
+def collect(rows, training=False):
+    frames, targets, records = [], [], []
+    missing = Counter()
+    samples = 0
+    rng = np.random.default_rng(42)
+    for row in rows:
+        frame = read_record(row)
+        missing.update(frame[list(SENSORS)].isna().sum().to_dict())
+        samples += len(frame)
         x = window_features(frame)
         y = labels(frame["class"].reindex(x.index))
-        keep = y.isin(EVENTS)
-        xs.append(x.loc[keep])
-        ys.append(y.loc[keep].astype(int))
-    return pd.concat(xs, ignore_index=True), pd.concat(ys, ignore_index=True)
+        if training:
+            # Bound the influence and memory cost of exceptionally long recordings.
+            indices = np.flatnonzero(y.isin(EVENTS))
+            if len(indices) > 1800:
+                indices = np.sort(rng.choice(indices, 1800, replace=False))
+            x, y = x.iloc[indices], y.iloc[indices]
+        else:
+            records.append((row, frame["class"], x.index))
+        frames.append(x.astype("float32"))
+        targets.append(y)
+    target = pd.concat(targets, ignore_index=True)
+    profile = dict(wells=len({r["well"] for r in rows}), recordings=len(rows), sampled_rows=samples,
+                   missing_fraction={s: round(missing[s] / samples, 5) for s in SENSORS},
+                   labeled_windows={str(k): int((target == k).sum()) for k in EVENTS})
+    return pd.concat(frames, ignore_index=True), target.to_numpy(), records, profile
 
 
-def fit(train, validation):
-    x, y = collect(train)
+def fit(name, x, y):
+    columns = SEQUENCE + MASKS if name == "lstm" else FEATURES
     imputer = SimpleImputer(strategy="median", keep_empty_features=True)
-    data = imputer.fit_transform(x)
-    normal = data[y == 0]
-    detector = IsolationForest(n_estimators=100, random_state=42).fit(normal)
-    forest = RandomForestClassifier(n_estimators=100, min_samples_leaf=3,
-                                    class_weight="balanced_subsample", random_state=42)
-    forest.fit(data[y != 0], y[y != 0])
-    bundle = dict(detector=detector, classifier=forest, imputer=imputer,
-                  reference=np.median(normal, axis=0), source_commit=PIN)
-    xv, yv = collect(validation)
-    scores, _ = predict(bundle, xv)
-    precision, recall, thresholds = precision_recall_curve(yv != 0, scores)
-    f1 = 2 * precision[:-1] * recall[:-1] / np.maximum(precision[:-1] + recall[:-1], 1e-12)
-    bundle["threshold"] = float(thresholds[np.argmax(f1)])
-    return bundle
+    data = imputer.fit_transform(x[columns])
+    normal = y == 0
+    reference = np.median(data[normal], axis=0)
+    means = {}
+    for sensor in SENSORS:
+        values = x.loc[normal, f"{sensor}:mean"].dropna()
+        means[sensor] = float(values.median()) if len(values) else None
+    detector = None
+    if name in LIGHT:
+        classifier = RandomForestClassifier(n_estimators=100, min_samples_leaf=3, max_depth=16,
+                                            class_weight="balanced_subsample", random_state=42, n_jobs=2)
+        if name == "isolation_forest":
+            detector = IsolationForest(n_estimators=100, random_state=42).fit(data[normal])
+            data, y = data[~normal], y[~normal]
+    elif name == "xgboost":
+        from xgboost import XGBClassifier
+        classifier = XGBClassifier(n_estimators=80, max_depth=5, learning_rate=0.12,
+                                   tree_method="hist", n_jobs=2, random_state=42)
+    elif name == "catboost":
+        from catboost import CatBoostClassifier
+        classifier = CatBoostClassifier(iterations=80, depth=5, learning_rate=0.12, thread_count=2,
+                                        random_seed=42, verbose=False, allow_writing_files=False)
+    elif name == "lstm":
+        from .sequence import SequenceClassifier
+        classifier = SequenceClassifier()
+    else:
+        raise ValueError(f"Unknown model: {name}")
+    if name in ("xgboost", "catboost"):
+        counts = np.bincount(y)
+        weights = np.sqrt(len(y) / counts[y])
+        classifier.fit(data, y, sample_weight=weights / weights.mean())
+    else:
+        classifier.fit(data, y)
+    return dict(name=name, detector=detector, classifier=classifier, imputer=imputer,
+                reference=reference, reference_means=means, source_commit=PIN)
 
 
-def evaluate(bundle, test):
-    actual, predicted, anomaly_scores = [], [], []
-    timing = []
-    false_alarms = normal_seconds = 0
-    for row in test:
-        frame = read_record(row)
-        x = window_features(frame)
-        scores, suggested = predict(bundle, x)
-        y = labels(frame["class"].loc[x.index])
-        hot = pd.Series(scores >= bundle["threshold"], index=x.index)
-        known = y.isin(EVENTS)
-        actual.extend(y[known].astype(int))
-        predicted.extend(np.where(hot, suggested, 0)[known])
-        anomaly_scores.extend(scores[known])
-        flags = hot.reindex(frame.index, fill_value=False)
-        contiguous = pd.Series(frame.index // STEP, index=frame.index).diff().eq(1)
-        opened = flags & ~(flags.shift(fill_value=False) & contiguous)
-        raw = frame["class"]
-        false_alarms += int((opened & raw.eq(0)).sum())
-        normal_seconds += int(raw.eq(0).sum()) * STEP
-        event = int(row["event"])
-        if not event:
-            continue
-        positive = labels(raw).eq(event)
-        onsets = frame.index[positive]
-        if not len(onsets):
-            continue
-        valid = frame.index[opened & positive]
-        established = frame.index[raw.eq(event)]
-        delay = int(valid[0] - onsets[0]) if len(valid) else None
-        lead = (int(established[0] - valid[0]) if len(valid) and len(established)
-                and (raw == event + 100).any() else None)
-        timing.append(dict(path=row["path"], event=event, first_alert_delay_s=delay,
-                           lead_to_established_s=lead))
-    report = classification_report(actual, predicted, labels=list(EVENTS), output_dict=True,
-                                   zero_division=0)
-    return dict(scored_labeled_windows=len(actual), threshold=bundle["threshold"],
-                anomaly_average_precision=float(average_precision_score(np.array(actual) != 0, anomaly_scores)),
-                macro_f1=report["macro avg"]["f1-score"], per_class={k: report[str(k)] for k in EVENTS},
-                false_alerts=false_alarms, normal_well_hours=normal_seconds / 3600,
-                false_alerts_per_normal_well_hour=false_alarms / (normal_seconds / 3600),
-                missed_events=sum(r["first_alert_delay_s"] is None for r in timing),
-                event_records=len(timing), event_timing=timing)
+def log_run(name, result, work, selected):
+    import mlflow
+    with mlflow.start_run(run_name=name):
+        mlflow.log_params(dict(source=PIN, model=name, sample_seconds=STEP, selected=selected,
+                               threshold=result["validation"]["threshold"], seed=42))
+        for split, metrics in result.items():
+            mlflow.log_metrics({f"{split}_{k}": v for k, v in metrics.items()
+                                if isinstance(v, (float, int))})
+        mlflow.log_dict(result, "evaluation.json")
+        if selected:
+            mlflow.log_artifacts(work)
 
 
-def run(track=False):
-    records = manifest()
-    def split(name):
-        return [r for r in records if r["split"] == name]
-    bundle = fit(split("train"), split("validation"))
-    metrics = evaluate(bundle, split("test"))
+def run(track=False, full=False):
+    rows = manifest()
+    groups = {k: [r for r in rows if r["split"] == k] for k in ("train", "validation", "test")}
+    train_x, train_y, _, train_profile = collect(groups["train"], training=True)
+    train_y = train_y.astype(int)
+    if set(train_y) != set(EVENTS):
+        raise ValueError(f"Training labels missing: {set(EVENTS) - set(train_y)}")
+    vx, vy, validation, val_profile = collect(groups["validation"])
+    valid = np.isin(vy, list(EVENTS))
+    profiles = {"train": train_profile, "validation": val_profile}
+    names = FULL if full else LIGHT
     ARTIFACTS.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=ARTIFACTS) as work:
-        model = Path(work) / "model.joblib"
-        joblib.dump(bundle, model, compress=3)
-        metrics["model_sha256"] = hashlib.sha256(model.read_bytes()).hexdigest()
-        path = Path(work) / "metrics.json"
-        path.write_text(json.dumps(metrics, indent=2) + "\n")
+    results = {}
+    with tempfile.TemporaryDirectory(dir=ARTIFACTS) as directory:
+        work = Path(directory)
+        for name in names:
+            print(f"Fitting {name}", flush=True)
+            bundle = fit(name, train_x, train_y)
+            scores, classes = predict(bundle, vx)
+            threshold = tune(vy[valid].astype(int), scores[valid], classes[valid])
+            bundle["threshold"] = threshold
+            results[name] = {"validation": summarize(validation, scores, classes, threshold)}
+            joblib.dump(bundle, work / f"{name}.joblib", compress=3)
+            del bundle
+
+        def rank(name):
+            metrics = results[name]["validation"]
+            return metrics["macro_f1"], -metrics["normal_alarm_fraction"]
+
+        winner = max(names, key=rank)
+        print(f"Locked selection from validation: {winner}", flush=True)
+        del train_x, train_y, vx
+        tx, _, test, profiles["test"] = collect(groups["test"])
+        for name in names:
+            path = work / f"{name}.joblib"
+            bundle = joblib.load(path)
+            scores, classes = predict(bundle, tx)
+            results[name]["test"] = summarize(test, scores, classes, bundle["threshold"])
+            if name == winner:
+                path.rename(work / "model.joblib")
+            else:
+                path.unlink()
+        report = dict(selected=winner, dataset=PIN, splits=profiles, models=results)
+        with (work / "model.joblib").open("rb") as file:
+            report["model_sha256"] = hashlib.file_digest(file, "sha256").hexdigest()
+        report["manifest_sha256"] = hashlib.sha256((ROOT / "data/manifest.csv").read_bytes()).hexdigest()
+        (work / "metrics.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
         if track:
             import mlflow
-            mlflow.set_experiment("Petrobras 3W baseline")
-            with mlflow.start_run():
-                mlflow.log_params(dict(source=PIN, detector="IsolationForest", classifier="RandomForest",
-                                       sample_seconds=STEP, threshold=bundle["threshold"]))
-                mlflow.log_metrics({k: v for k, v in metrics.items() if isinstance(v, (float, int))})
-                mlflow.log_artifacts(work)
-        for result in (model, path):
+            mlflow.set_experiment("Petrobras 3W comparison")
+            for name in names:
+                log_run(name, results[name], work, name == winner)
+        for result in (work / "metrics.json", work / "model.joblib"):
             os.replace(result, ARTIFACTS / result.name)
-    print(json.dumps(metrics, indent=2))
+    print("SPLITS", json.dumps(profiles))
+    for name, comparison in results.items():
+        for split, metrics in comparison.items():
+            print("RESULT", name, split, json.dumps({k: v for k, v in metrics.items()
+                                                    if k not in ("per_class", "confusion_matrix", "event_timing")}))
+    print("CLASS_RESULTS", json.dumps(results[winner]["test"]["per_class"]))
+    print("TIMING", json.dumps(results[winner]["test"]["event_timing"]))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mlflow", action="store_true", help="Log this run to the configured tracking server")
-    run(parser.parse_args().mlflow)
+    parser.add_argument("--mlflow", action="store_true", help="Track one MLflow run per candidate")
+    parser.add_argument("--full", action="store_true", help="Also fit XGBoost, CatBoost and a CPU LSTM")
+    args = parser.parse_args()
+    run(args.mlflow, args.full)

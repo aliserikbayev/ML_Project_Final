@@ -8,7 +8,7 @@ from urllib.request import Request, urlopen
 
 import pandas as pd
 
-from .data import SENSORS, manifest, read_record
+from .data import ARTIFACTS, SENSORS, manifest, read_record
 
 
 def replay(args):
@@ -17,6 +17,17 @@ def replay(args):
         for row in options:
             print(row["path"])
         return
+    if args.demo:
+        # Choose an illustrative replay only after selection and held-out evaluation.
+        report = json.loads((ARTIFACTS / "metrics.json").read_text())
+        timing = report["models"][report["selected"]]["test"]["event_timing"]
+        examples = [r for r in timing if r["first_alert_delay_s"] is not None]
+        if not examples:
+            raise SystemExit("No new alert opened inside a labeled event. Use --record to inspect a miss.")
+        example = max(examples, key=lambda r: (r["correctly_typed_opening"],
+                                               (r["lead_to_established_s"] or 0) > 0))
+        args.record = example["path"]
+        print("Illustrative replay chosen after evaluation. Full metrics cover every test file.")
     if args.record:
         record = next((r for r in options if r["path"] == args.record), None)
         if not record:
@@ -50,7 +61,9 @@ def replay(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--list", action="store_true")
-    parser.add_argument("--record")
+    choice = parser.add_mutually_exclusive_group()
+    choice.add_argument("--record")
+    choice.add_argument("--demo", action="store_true", help="Replay a test event with a new alarm")
     parser.add_argument("--api", default="http://127.0.0.1:8000")
     parser.add_argument("--stream", help="Stable replay ID to resume or inspect")
     parser.add_argument("--batch-size", type=int, choices=range(1, 501), metavar="1..500", default=200)
