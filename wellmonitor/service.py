@@ -9,8 +9,8 @@ from sqlalchemy import (JSON, BigInteger, Boolean, Column, Float, Integer, MetaD
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
-from .data import EVENTS, SENSORS, STEP
-from .features import WINDOW, window_features
+from .data import EVENTS, SENSORS, STEP, clean_sensors
+from .features import HISTORY, WINDOW, window_features
 from .model import explain, predict
 
 meta = MetaData()
@@ -65,8 +65,9 @@ def analyze(bundle, history, rows, active):
     if sampled:
         frame = pd.DataFrame([r["sensors"] for r in combined],
                              index=[r["ts"] for r in combined], columns=SENSORS, dtype=float)
+        frame = clean_sensors(frame)
         x = window_features(frame)
-        x = x.loc[x.index >= sampled[0]["ts"]]
+        x = x.loc[x.index >= sampled[0]["ts"]].astype("float32")
         if len(x):
             scores, classes = predict(bundle, x)
             predicted = dict(zip(x.index, zip(scores.tolist(), classes.tolist())))
@@ -94,7 +95,7 @@ def analyze(bundle, history, rows, active):
             else:
                 active = False
         outputs.append(dict(ts=ts, sensors=row["sensors"], status=status, score=score, event=event))
-    return outputs, incidents, combined[-WINDOW:], active
+    return outputs, incidents, combined[-HISTORY:], active
 
 
 def ingest(engine, bundle, model_id, stream, batch, well, rows):

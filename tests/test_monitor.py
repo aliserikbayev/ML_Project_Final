@@ -33,8 +33,10 @@ def inputs(times):
 def test_wells_are_disjoint():
     rows = manifest()
     ids = [{r["well"] for r in rows if r["split"] == s} for s in ("train", "validation", "test")]
-    assert [len(x) for x in ids] == [10, 2, 2]
+    assert [len(x) for x in ids] == [27, 6, 7]
     assert len(set.union(*ids)) == sum(map(len, ids))
+    for split in ("train", "test"):
+        assert {int(r["event"]) for r in rows if r["split"] == split} == set(range(10))
     assert len({r["path"] for r in rows}) == len(rows)
 
 
