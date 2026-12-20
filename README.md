@@ -8,26 +8,37 @@ This service replays sensor readings from an oil well, scores its recent operati
 
 [![Methodological figure showing offline training and the monitoring service](docs/methodology.png)](docs/methodology.pdf)
 
-[Download the one-page PDF](docs/methodology.pdf). The figure describes the final project design. The working baseline covers normal operation, spurious downhole safety valve closure and flow instability. The wider event set and the XGBoost, CatBoost and LSTM comparisons are planned.
+[Download the one-page methodology PDF](docs/methodology.pdf) · [Benchmark results and limitations](docs/benchmark.md) · [Pinned recording list](data/manifest.csv)
 
-## Run the end-to-end demo
+The benchmark covers normal operation and nine Petrobras 3W event types. It compares five approaches on the same wells, calibrates an alarm threshold for each on validation data, then serves the validation winner. The original three-class experiment remains available in the [first milestone](https://github.com/aliserikbayev/ML_Project_Final/tree/1406ceaa37e4ab6a75db999b232e7ffc8e6d2896).
 
-With Docker and Compose v2 installed, run these commands from the repository root. The preparation job downloads the 40 files in the manifest, verifies their Git blob hashes, trains the models and writes the fitted bundle and test metrics to `artifacts/`. It uses the same Python image as the API.
+**Current result.** CatBoost opened a new alarm during 13 of 27 labeled events on the seven held-out wells and identified the correct type in six. Test macro-F1 was 0.087 across all ten classes. The replay demonstrates the monitoring workflow. The low recall for most event types limits its use on unfamiliar wells.
+
+## Run the monitoring demo
+
+Use Docker with Compose v2 from the repository root. The first command builds a CPU image. The preparation job verifies 142 public recordings, fits the models and writes `artifacts/model.joblib` and `artifacts/metrics.json`. Training and serving use the same packages. Rebuild and retrain when upgrading from the first milestone.
 
 ```bash
 docker compose build api
 docker compose run --rm prepare
 docker compose up -d --wait api grafana
-docker compose exec api python -m wellmonitor.replay --stream exam-demo
+docker compose exec api python -m wellmonitor.replay --demo
 ```
 
-Open the **Grafana URL printed by the replay**. It selects that stream and the recording’s historical time range. The dashboard shows well pressure, anomaly score against threshold, and the stored alerts with their explanations. The HTTP response also contains each scored window’s prediction. For the defense, use `--pace 0.1 --stream defense-live` to send one reading at a time. A replay with default settings sends ordered batches for speed. Repeating the same stream, recording and batch boundaries returns the original results.
+Open the **Grafana link printed by the replay** to see the historical time range, pressure traces, anomaly score, threshold and incident explanations. The HTTP API documentation is at [localhost:8000/docs](http://localhost:8000/docs). The dashboard uses a read-only PostgreSQL account. Run `docker compose down` to stop the services. The database volume persists.
 
-Explore the API at [localhost:8000/docs](http://localhost:8000/docs). The local demo binds HTTP ports to loopback and provisions a read-only PostgreSQL account for the dashboard. Stop the stack with `docker compose down`. Its database volume persists across restarts.
+The demo deliberately chooses a test recording with an alarm after evaluation. It prefers a correctly typed opening, then an early one. The service receives only readings available up to each prediction. For a live demonstration, run the following commands and choose a recording with `--record` to inspect a specific success or failure.
 
-### Lightweight local run
+```bash
+docker compose exec api python -m wellmonitor.replay --list
+docker compose exec api python -m wellmonitor.replay --demo --pace 0.1
+```
 
-The API also runs with SQLite. With Python 3.12+:
+Without a pace the script posts ordered batches of 200 readings. With a pace it posts one reading per request and waits that many seconds. Each run prints a new stream ID. Pass `--stream` to reuse an ID for a retry with the same recording and batch size. Use a fresh ID after retraining.
+
+## Lightweight local run
+
+This route compares Isolation Forest plus Random Forest against a single Random Forest, and uses SQLite for local storage. Use Python 3.12.
 
 ```bash
 python -m venv .venv
@@ -38,29 +49,25 @@ python -m wellmonitor.train
 python -m uvicorn wellmonitor.api:app
 ```
 
-In a second terminal, activate the same environment and run `python -m wellmonitor.replay --stream local-demo`. Read stored alerts at `http://localhost:8000/streams/local-demo/alerts`. The Grafana dashboard uses the Compose PostgreSQL deployment. To log models and metrics to MLflow, install `mlflow`, set `MLFLOW_TRACKING_URI` and run `python -m wellmonitor.train --mlflow`.
+Activate the same environment in a second terminal. Run `python -m wellmonitor.replay --demo --stream local-demo` and read [the stored alerts](http://localhost:8000/streams/local-demo/alerts). Grafana runs in the Compose deployment.
 
-## Data and evaluation
+For all five candidates on Linux x86-64, install the additional packages in the same environment. Add `--mlflow` to training to log a run per candidate, including validation and test metrics, the evaluation JSON and the selected model. Set `MLFLOW_TRACKING_URI` to your tracking server. Then restart the API to load the new model.
 
-The [manifest](data/manifest.csv) pins 40 real Parquet recordings from [Petrobras 3W 2.0.0](https://github.com/petrobras/3W/tree/227fce3b88b5374db806ad965d4dabb56fa97d37). The baseline takes up to the first two filenames per well and included event type from wells 1–14. There are 10 training wells (27 records), two validation wells (six records) and two test wells (seven records). A physical well occurs in one split. With an existing checkout, use `python -m wellmonitor.data --source /path/to/3W`. The upstream dataset is licensed under CC BY 4.0. [Dataset article and attribution](https://doi.org/10.1038/s41597-026-07225-z).
+```bash
+pip install -r requirements-full.txt mlflow
+pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu
+python -m wellmonitor.train --full --mlflow
+```
 
-1. Keep the first reading per 10-second UTC bin. Compute mean, range, slope and coverage for six pressure, temperature, gas-lift flow and choke channels over six consecutive bins. A gap starts a new window. The same transform runs offline and in the API. Ground-truth labels are used only for training and evaluation.
-2. Fit a median imputer on training windows, Isolation Forest on normal windows, and Random Forest on labeled abnormal windows. Map transient label 102 to event 2 for classification and retain the original phase labels for timing. Select the anomaly threshold by maximum binary window F1 on validation wells.
-3. On the first threshold crossing, record the score and threshold. For the event classifier, compute exact grouped Shapley contributions by comparing all 64 combinations of the six sensor groups to their normal-training reference. The alert reports positive contributions in probability points, sensor means, and observed changes within the well’s current window where available. These attributions describe the classifier’s output, and engineers interpret the physical cause.
-4. Score held-out recordings in chronological order. Count a detection when a **new** alert opens during labeled abnormal operation. Measure delay from the first labeled abnormal sample. Calculate lead time only for recordings with a labeled transition and an established phase. Count false alert openings during labeled normal operation per observed normal well-hour. Times use the 10-second sampling grid.
+## Data and methodology
 
-### First held-out results
+The [manifest](data/manifest.csv) pins real records from [Petrobras 3W 2.0.0](https://github.com/petrobras/3W/tree/227fce3b88b5374db806ad965d4dabb56fa97d37). Each download is checked against its upstream Git blob ID. With a local checkout use `python -m wellmonitor.data --source /path/to/3W`. Petrobras publishes the data under CC BY 4.0. [Dataset article](https://doi.org/10.1038/s41597-026-07225-z)
 
-| Measure | Result |
-|---|---:|
-| Scored, labeled test windows | 5,269 |
-| Anomaly average precision (AP) | 0.880 |
-| Macro-F1 over normal and both event classes | 0.262 |
-| Recordings with a new alert during the labeled event | 2 of 5 |
-| False alert openings per normal well-hour | 0.713 (4 in 5.61 hours) |
-| Labeled normal windows classified as normal | 5 of 2,019 |
-
-Only two wells contribute to these results. The model often remains in alarm through normal operation, which explains how it can have few new false alert openings and very low normal recall at the same time. The default valve-closure replay opens its alert in an unlabeled prefix and stays active into the event. It demonstrates the software and the explanation, and earns **no early-detection credit**. The two detected flow-instability recordings had delays of 130 and 3,020 seconds from their first labeled event sample. This run establishes no positive early-warning lead time. [Per-class metrics and event timings](docs/baseline-metrics.json).
+1. **Group by well.** Keep up to three recordings per well and event type, sorted by upstream filename. Fit preprocessing on training wells. Sample at most 1,800 labeled windows per training recording using seed 42. Score every usable validation and test window. Exclude unknown labels from metrics.
+2. **Build time windows.** Take the first reading in each 10-second UTC bin. A gap resets the window. After six consecutive bins, derive the mean, range, slope and coverage of each of six sensors. The trees also use relative variation, shift, movement and reversal rate over up to 60 bins. The LSTM receives six ordered readings and their observation masks. Labels, filenames and well IDs stay outside the model inputs.
+3. **Compare candidates.** Isolation Forest scores deviations from normal and a separate Random Forest assigns the event type. The supervised candidates use one minus the predicted probability of normal operation as the alarm score. Above the threshold, choose the highest-scoring abnormal class. The comparison includes Random Forest, XGBoost, CatBoost and a CPU LSTM.
+4. **Select before testing.** For each model, compare threshold candidates from the upper tail of normal validation scores. Maximize validation macro-F1 subject to at most 10% of normal validation windows in alarm. Break model ties by lower normal alarm time. The test recordings enter the pipeline after selection.
+5. **Explain each alert.** The alert gives its score and threshold. It also shows the measured sensor changes and the strongest positive contributions to the suggested event probability. The system computes exact grouped Shapley values across all 64 sensor combinations relative to a median normal-training reference. Missing inputs can influence those contributions. Engineers assess the physical cause.
 
 ## API and verification
 
