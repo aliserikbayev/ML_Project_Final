@@ -21,7 +21,7 @@ def test_new_recordings_only_come_from_existing_test_wells():
     old = manifest(expanded=True)
     rows = manifest(two_stage=True)
     new = rows[len(old):]
-    assert len(new) == 48
+    assert len(new) == 195
     assert rows[:len(old)] == old
     assert all(r["split"] == "test" for r in new)
     assert {r["well"] for r in new} <= {r["well"] for r in old if r["split"] == "test"}

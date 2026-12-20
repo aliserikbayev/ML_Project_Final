@@ -40,7 +40,9 @@ The last three configurations compete for the experimental model. The first thre
 
 ## Evaluation
 
-The original 36 test files and the 55 additional test files have appeared in earlier studies. The [flow holdout](../data/flow_holdout.csv) adds 48 previously unused files from existing test wells. It contains 12 normal recordings from WELL-00001 and 12 flow instability recordings each from WELL-00001, WELL-00004 and WELL-00010. The selection uses evenly spaced file indices from the sorted remaining files for each well and category. After model selection, the study excludes a file if it overlaps any earlier test file or an accepted flow file from the same well in a 10-second bin. Results report the retained files. This group alone cannot establish performance on new wells or all nine event types.
+The original 36 test files and the 55 additional test files have appeared in earlier studies. The [flow holdout](../data/flow_holdout.csv) covers all 195 remaining files from the test wells. They consist of 78 normal recordings from WELL-00001 and 117 flow instability recordings from WELL-00001, WELL-00004 and WELL-00010.
+
+The [first run](https://github.com/aliserikbayev/ML_Project_Final/actions/runs/50634396249) sampled 12 files per well and category at evenly spaced indices. Only four of 48 files passed the overlap check. The selected model missed both labeled flow events in those four files. The extended check keeps those 48 files first and appends the remaining 147 in upstream path order. It makes no change to development data, models, thresholds or selection criteria. The extended results include the four previously scored files. After model selection, the study excludes a file if it overlaps any earlier test file or an accepted flow file from the same well in a 10-second bin. Results report the retained files. This group alone cannot establish performance on new wells or all nine event types.
 
 - **Anomaly recall** measures the fraction of abnormal windows detected, regardless of type.
 - **Anomaly precision** measures the fraction of flagged windows that were abnormal.
