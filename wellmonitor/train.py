@@ -15,20 +15,23 @@ from sklearn.impute import SimpleImputer
 
 from .data import ARTIFACTS, EVENTS, PIN, ROOT, SENSORS, STEP, manifest, read_record
 from .evaluation import labels, summarize, tune
-from .features import FEATURES, MASKS, SEQUENCE, window_features
+from .features import MASKS, SEQUENCE, window_features
 from .model import predict
+from .robustness import OUTAGE_SENSOR, VARIANTS, augment, select, tree_columns
 
 LIGHT = ("isolation_forest", "random_forest")
 FULL = (*LIGHT, "xgboost", "catboost", "lstm")
 
 
-def collect(rows, training=False):
+def collect(rows, training=False, outage=False):
     frames, targets, records = [], [], []
     missing = Counter()
     samples = 0
     rng = np.random.default_rng(42)
     for row in rows:
         frame = read_record(row)
+        if outage:
+            frame = frame.assign(**{OUTAGE_SENSOR: np.nan})
         missing.update(frame[list(SENSORS)].isna().sum().to_dict())
         samples += len(frame)
         x = window_features(frame)
@@ -51,7 +54,7 @@ def collect(rows, training=False):
 
 
 def fit(name, x, y):
-    columns = SEQUENCE + MASKS if name == "lstm" else FEATURES
+    columns = SEQUENCE + MASKS if name == "lstm" else tree_columns(name)
     imputer = SimpleImputer(strategy="median", keep_empty_features=True)
     data = imputer.fit_transform(x[columns])
     normal = y == 0
@@ -71,7 +74,7 @@ def fit(name, x, y):
         from xgboost import XGBClassifier
         classifier = XGBClassifier(n_estimators=80, max_depth=5, learning_rate=0.12,
                                    tree_method="hist", n_jobs=2, random_state=42)
-    elif name == "catboost":
+    elif name == "catboost" or name in VARIANTS:
         from catboost import CatBoostClassifier
         classifier = CatBoostClassifier(iterations=80, depth=5, learning_rate=0.12, thread_count=2,
                                         random_seed=42, verbose=False, allow_writing_files=False)
@@ -80,7 +83,12 @@ def fit(name, x, y):
         classifier = SequenceClassifier()
     else:
         raise ValueError(f"Unknown model: {name}")
-    if name in ("xgboost", "catboost"):
+    if name in ("catboost_masked", "catboost_dynamics"):
+        masked, extra_labels = augment(x, y)
+        if len(masked):
+            data = np.concatenate([data, imputer.transform(masked[columns])])
+            y = np.concatenate([y, extra_labels])
+    if name in ("xgboost", "catboost", *VARIANTS):
         counts = np.bincount(y)
         weights = np.sqrt(len(y) / counts[y])
         classifier.fit(data, y, sample_weight=weights / weights.mean())
@@ -100,7 +108,8 @@ def log_run(name, result, work, selected):
                                 if isinstance(v, (float, int))})
         mlflow.log_dict(result, "evaluation.json")
         if selected:
-            mlflow.log_artifacts(work)
+            for filename in ("model.joblib", "metrics.json"):
+                mlflow.log_artifact(str(work / filename))
 
 
 def log_comparison(report, work):
@@ -111,7 +120,7 @@ def log_comparison(report, work):
     return experiment.experiment_id
 
 
-def run(track=False, full=False):
+def run(track=False, full=False, robust=False):
     rows = manifest()
     groups = {k: [r for r in rows if r["split"] == k] for k in ("train", "validation", "test")}
     train_x, train_y, _, train_profile = collect(groups["train"], training=True)
@@ -121,11 +130,17 @@ def run(track=False, full=False):
     vx, vy, validation, val_profile = collect(groups["validation"])
     valid = np.isin(vy, list(EVENTS))
     profiles = {"train": train_profile, "validation": val_profile}
-    names = FULL if full else LIGHT
+    names = FULL if full or robust else LIGHT
+    if robust:
+        names += VARIANTS
+        ox, _, outage_records, profiles["validation_outage"] = collect(
+            groups["validation"], outage=True)
     print("Development profile", train_profile, val_profile, flush=True)
-    ARTIFACTS.mkdir(exist_ok=True)
+    # An experimental run must never overwrite the model used by the demo.
+    destination = ARTIFACTS / "robustness" if robust else ARTIFACTS
+    destination.mkdir(parents=True, exist_ok=True)
     results = {}
-    with tempfile.TemporaryDirectory(dir=ARTIFACTS) as directory:
+    with tempfile.TemporaryDirectory(dir=destination) as directory:
         work = Path(directory)
         for name in names:
             print(f"Fitting {name}", flush=True)
@@ -134,6 +149,13 @@ def run(track=False, full=False):
             threshold = tune(vy[valid].astype(int), scores[valid], classes[valid])
             bundle["threshold"] = threshold
             results[name] = {"validation": summarize(validation, scores, classes, threshold)}
+            if robust:
+                results[name]["validation_outage"] = summarize(
+                    outage_records, *predict(bundle, ox), threshold)
+                print("VALIDATED", name, json.dumps({
+                    split: {k: metrics[k] for k in ("macro_f1", "normal_alarm_fraction",
+                                                   "correctly_typed_events", "missed_events")}
+                    for split, metrics in results[name].items()}), flush=True)
             joblib.dump(bundle, work / f"{name}.joblib", compress=3)
             del bundle
 
@@ -141,7 +163,9 @@ def run(track=False, full=False):
             metrics = results[name]["validation"]
             return metrics["macro_f1"], -metrics["normal_alarm_fraction"]
 
-        winner = max(names, key=rank)
+        winner = select(results) if robust else max(names, key=rank)
+        if robust:
+            del ox, outage_records
         print(f"Locked selection from validation: {winner}", flush=True)
         del train_x, train_y, vx
         tx, _, test, profiles["test"] = collect(groups["test"])
@@ -162,7 +186,7 @@ def run(track=False, full=False):
         if track:
             log_comparison(report, work)
         for result in (work / "metrics.json", work / "model.joblib"):
-            os.replace(result, ARTIFACTS / result.name)
+            os.replace(result, destination / result.name)
     print("SPLITS", json.dumps(profiles))
     for name, comparison in results.items():
         for split, metrics in comparison.items():
@@ -175,6 +199,9 @@ def run(track=False, full=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--mlflow", action="store_true", help="Track one MLflow run per candidate")
-    parser.add_argument("--full", action="store_true", help="Also fit XGBoost, CatBoost and a CPU LSTM")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--full", action="store_true", help="Also fit XGBoost, CatBoost and a CPU LSTM")
+    mode.add_argument("--robust", action="store_true",
+                      help="Compare eight candidates and write the experiment to artifacts/robustness")
     args = parser.parse_args()
-    run(args.mlflow, args.full)
+    run(args.mlflow, args.full, args.robust)

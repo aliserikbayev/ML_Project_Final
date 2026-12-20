@@ -9,6 +9,7 @@ from urllib.request import Request, urlopen
 import pandas as pd
 
 from .data import ARTIFACTS, SENSORS, manifest, read_record
+from .robustness import OUTAGE_SENSOR
 
 
 def send_batches(api, stream, well, frame, batch_size):
@@ -47,6 +48,10 @@ def replay(args):
     else:
         record = next(r for r in options if r["event"] == "2")
     frame = read_record(record)
+    if args.without_ptpt:
+        available = int(frame[OUTAGE_SENSOR].notna().sum())
+        frame[OUTAGE_SENSOR] = float("nan")
+        print(f"Simulating a {OUTAGE_SENSOR} outage. Removed {available} readings.")
     stream = args.stream or uuid.uuid4().hex
     print(f"Replaying {record['path']} as {stream}", flush=True)
     batch_size = 1 if args.pace else args.batch_size
@@ -69,6 +74,8 @@ if __name__ == "__main__":
     choice = parser.add_mutually_exclusive_group()
     choice.add_argument("--record")
     choice.add_argument("--demo", action="store_true", help="Replay a test event with a new alarm")
+    parser.add_argument("--without-ptpt", action="store_true",
+                        help="Replay the same recording with P-TPT removed before scoring")
     parser.add_argument("--api", default="http://127.0.0.1:8000")
     parser.add_argument("--stream", help="Stable replay ID to resume or inspect")
     parser.add_argument("--batch-size", type=int, choices=range(1, 501), metavar="1..500", default=200)

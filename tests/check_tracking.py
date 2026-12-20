@@ -9,23 +9,24 @@ from mlflow.tracking import MlflowClient
 
 from wellmonitor.data import ARTIFACTS
 from wellmonitor.train import FULL, log_comparison
+from wellmonitor.robustness import VARIANTS
 
 
-def check():
-    report = json.loads((ARTIFACTS / "metrics.json").read_text())
+def check(directory, expected_models, splits):
+    report = json.loads((directory / "metrics.json").read_text())
     with tempfile.TemporaryDirectory() as temp, chdir(temp):
         mlflow.set_tracking_uri(f"sqlite:///{temp}/tracking.db")
-        experiment = log_comparison(report, ARTIFACTS)
+        experiment = log_comparison(report, directory)
         client = MlflowClient()
         runs = client.search_runs([experiment])
-        assert len(runs) == len(FULL)
-        assert {r.data.params["model"] for r in runs} == set(FULL)
+        assert len(runs) == len(expected_models)
+        assert {r.data.params["model"] for r in runs} == expected_models
         for run in runs:
             assert run.info.status == "FINISHED"
             name = run.data.params["model"]
             selected = name == report["selected"]
             expected = report["models"][name]
-            for split in ("validation", "test"):
+            for split in splits:
                 assert run.data.metrics[f"{split}_macro_f1"] == expected[split]["macro_f1"]
             files = {a.path for a in client.list_artifacts(run.info.run_id)}
             assert "evaluation.json" in files
@@ -38,4 +39,6 @@ def check():
 
 
 if __name__ == "__main__":
-    check()
+    check(ARTIFACTS, set(FULL), ("validation", "test"))
+    check(ARTIFACTS / "robustness", set(FULL + VARIANTS),
+          ("validation", "validation_outage", "test"))
