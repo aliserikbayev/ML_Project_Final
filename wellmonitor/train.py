@@ -108,7 +108,8 @@ def log_run(name, result, work, selected):
                                 if isinstance(v, (float, int))})
         mlflow.log_dict(result, "evaluation.json")
         if selected:
-            mlflow.log_artifacts(work)
+            for filename in ("model.joblib", "metrics.json"):
+                mlflow.log_artifact(str(work / filename))
 
 
 def log_comparison(report, work):
@@ -135,9 +136,11 @@ def run(track=False, full=False, robust=False):
         ox, _, outage_records, profiles["validation_outage"] = collect(
             groups["validation"], outage=True)
     print("Development profile", train_profile, val_profile, flush=True)
-    ARTIFACTS.mkdir(exist_ok=True)
+    # An experimental run must never overwrite the model used by the demo.
+    destination = ARTIFACTS / "robustness" if robust else ARTIFACTS
+    destination.mkdir(parents=True, exist_ok=True)
     results = {}
-    with tempfile.TemporaryDirectory(dir=ARTIFACTS) as directory:
+    with tempfile.TemporaryDirectory(dir=destination) as directory:
         work = Path(directory)
         for name in names:
             print(f"Fitting {name}", flush=True)
@@ -183,7 +186,7 @@ def run(track=False, full=False, robust=False):
         if track:
             log_comparison(report, work)
         for result in (work / "metrics.json", work / "model.joblib"):
-            os.replace(result, ARTIFACTS / result.name)
+            os.replace(result, destination / result.name)
     print("SPLITS", json.dumps(profiles))
     for name, comparison in results.items():
         for split, metrics in comparison.items():
@@ -196,8 +199,9 @@ def run(track=False, full=False, robust=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--mlflow", action="store_true", help="Track one MLflow run per candidate")
-    parser.add_argument("--full", action="store_true", help="Also fit XGBoost, CatBoost and a CPU LSTM")
-    parser.add_argument("--robust", action="store_true",
-                        help="Run the full benchmark with three extra variants and P-TPT outage validation")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--full", action="store_true", help="Also fit XGBoost, CatBoost and a CPU LSTM")
+    mode.add_argument("--robust", action="store_true",
+                      help="Compare eight candidates and write the experiment to artifacts/robustness")
     args = parser.parse_args()
     run(args.mlflow, args.full, args.robust)

@@ -2,9 +2,12 @@
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.impute import SimpleImputer
 
 from wellmonitor.data import SENSORS
 from wellmonitor.features import FEATURES, window_features
+from wellmonitor.model import explain, predict
 from wellmonitor.robustness import OUTAGE_SENSOR, augment, select, tree_columns
 from wellmonitor.train import collect
 
@@ -79,3 +82,27 @@ def test_select_checks_both_scenarios_and_ignores_test_scores():
     bad["validation_outage"]["threshold"] = .7
     with pytest.raises(ValueError, match="one threshold"):
         select({"bad": bad})
+
+
+def test_explanation_separates_unavailable_sensors_from_unused_features():
+    frame = sensor_frame()
+    frame["QGL"] = np.nan
+    x = window_features(frame)
+    columns = tree_columns("catboost_no_ptpt")
+    imputer = SimpleImputer(keep_empty_features=True).fit(x[columns])
+    data = imputer.transform(x[columns])
+    clf = RandomForestClassifier(n_estimators=4, random_state=42).fit(
+        data, np.resize([0, 2], len(x)))
+    bundle = dict(imputer=imputer, reference=np.median(data, axis=0), classifier=clf,
+                  reference_means={s: None for s in SENSORS})
+    off = window_features(frame.assign(**{OUTAGE_SENSOR: np.nan}))
+    for a, b in zip(predict(bundle, x), predict(bundle, off)):
+        np.testing.assert_array_equal(a, b)
+    result = explain(bundle, off.tail(1), 2, frame.tail(6))
+    assert result["excluded_sensors"] == ["P-TPT"]
+    assert result["missing_sensors"] == ["QGL"]
+    assert "QGL" in result["reason"] and "P-TPT" in result["reason"]
+    contributions = {row["sensor"]: row["contribution"] for row in result["contributions"]}
+    assert contributions["P-TPT"] == pytest.approx(0)
+    assert sum(contributions.values()) == pytest.approx(
+        result["class_probability"] - result["reference_probability"])

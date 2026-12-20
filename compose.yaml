@@ -8,7 +8,7 @@ services:
     volumes:
       - ./data/raw:/app/data/raw
       - ./artifacts:/app/artifacts
-    command: ["sh", "-ec", "python -m wellmonitor.data && python -m wellmonitor.train --robust"]
+    command: ["sh", "-ec", "python -m wellmonitor.data && python -m wellmonitor.train --full"]
   postgres:
     image: postgres:16
     environment:
@@ -28,7 +28,7 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://monitor:monitor_local_demo@postgres:5432/wells
     volumes:
-      - ./artifacts:/app/artifacts:ro
+      - ${MONITOR_ARTIFACTS:-./artifacts}:/app/artifacts:ro
       - ./data/raw:/app/data/raw:ro
     healthcheck:
       test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]

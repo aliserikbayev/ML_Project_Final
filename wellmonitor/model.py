@@ -40,6 +40,9 @@ def explain(bundle, feature, class_id, recent):
     idx = list(classifier.classes_).index(class_id)
     prob = classifier.predict_proba(hybrids)[:, idx]
     counts = present.sum(axis=1)
+    used = {SENSORS[j] for j in groups}
+    absent = [s for s in SENSORS if s in used and not recent[s].notna().any()]
+    excluded = [s for s in SENSORS if s not in used]
     contributions = []
     for j, sensor in enumerate(SENSORS):
         without = ids[~present[:, j]]
@@ -70,5 +73,11 @@ def explain(bundle, feature, class_id, recent):
     reason = (f"Among the modeled events, the classifier favors {EVENTS[class_id]}. "
               + ("Largest positive contributions: " + "; ".join(clauses) + "."
                  if clauses else "No sensor group raised its score above the reference."))
-    return dict(reason=reason, reference_probability=float(prob[0]),
+    if absent:
+        reason += (f" No readings in the last {len(recent)} samples for {', '.join(absent)}."
+                   " Missing data can affect this estimate.")
+    if excluded:
+        reason += f" The classifier excludes features from {', '.join(excluded)}."
+    return dict(reason=reason, missing_sensors=absent, excluded_sensors=excluded,
+                reference_probability=float(prob[0]),
                 class_probability=float(prob[-1]), contributions=contributions)
