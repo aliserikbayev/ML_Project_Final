@@ -31,12 +31,14 @@ def send_batches(api, stream, well, frame, batch_size):
 
 def replay(args):
     options = [r for r in manifest() if r["split"] == "test"]
-    if args.fresh:
+    split = "flow" if args.flow else "fresh" if args.fresh else "test"
+    if split != "test":
         report = json.loads((ARTIFACTS / "metrics.json").read_text())
-        if "fresh_paths" not in report:
-            raise SystemExit("Load the event study model before using --fresh.")
-        allowed = set(report["fresh_paths"])
-        options = [r for r in manifest(expanded=True) if r["split"] == "test" and r["path"] in allowed]
+        if f"{split}_paths" not in report:
+            raise SystemExit(f"The loaded experiment has no --{split} recordings.")
+        allowed = set(report[f"{split}_paths"])
+        rows = manifest(expanded=True, two_stage=args.flow)
+        options = [r for r in rows if r["split"] == "test" and r["path"] in allowed]
     if args.list:
         for row in options:
             print(row["path"])
@@ -44,7 +46,6 @@ def replay(args):
     if args.demo:
         # Choose an illustrative replay only after selection and held-out evaluation.
         report = json.loads((ARTIFACTS / "metrics.json").read_text())
-        split = "fresh" if args.fresh else "test"
         timing = report["models"][report["selected"]][split]["event_timing"]
         examples = [r for r in timing if r["first_alert_delay_s"] is not None]
         if not examples:
@@ -83,7 +84,9 @@ def replay(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--list", action="store_true")
-    parser.add_argument("--fresh", action="store_true", help="Use the event study's new test files")
+    cohort = parser.add_mutually_exclusive_group()
+    cohort.add_argument("--fresh", action="store_true", help="Use the event study's new test files")
+    cohort.add_argument("--flow", action="store_true", help="Use the two-stage flow study test files")
     choice = parser.add_mutually_exclusive_group()
     choice.add_argument("--record")
     choice.add_argument("--demo", action="store_true", help="Replay a test event with a new alarm")
