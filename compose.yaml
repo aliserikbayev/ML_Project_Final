@@ -8,7 +8,7 @@ services:
     volumes:
       - ./data/raw:/app/data/raw
       - ./artifacts:/app/artifacts
-    command: ["sh", "-ec", "python -m wellmonitor.data && python -m wellmonitor.train --full"]
+    command: ["sh", "-ec", "python -m wellmonitor.data && python -m wellmonitor.train --robust"]
   postgres:
     image: postgres:16
     environment:
