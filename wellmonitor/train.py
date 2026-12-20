@@ -114,7 +114,8 @@ def log_run(name, result, work, selected):
 
 def log_comparison(report, work):
     import mlflow
-    experiment = mlflow.set_experiment("Petrobras 3W comparison")
+    title = "Petrobras 3W event study" if "fresh_paths" in report else "Petrobras 3W comparison"
+    experiment = mlflow.set_experiment(title)
     for name, result in report["models"].items():
         log_run(name, result, work, name == report["selected"])
     return experiment.experiment_id
