@@ -59,3 +59,32 @@ jobs:
       - name: Inspect failed services
         if: failure()
         run: docker compose logs --tail=60 api postgres grafana
+  event-study:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      OMP_NUM_THREADS: 2
+      OPENBLAS_NUM_THREADS: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Fetch the expanded cohort
+        run: |
+          python -m pip install -r requirements-full.txt httpx
+          python -m wellmonitor.data --expanded
+      - name: Select on validation and evaluate unused recordings
+        run: |
+          python -m wellmonitor.event_study
+          cat artifacts/events/results.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: event-comparison
+          path: |
+            artifacts/events/metrics.json
+            artifacts/events/results.md
+          if-no-files-found: error
+      - name: Verify every fresh recording through FastAPI
+        run: python - < tests/check_event_replay.py

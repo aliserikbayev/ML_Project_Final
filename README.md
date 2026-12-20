@@ -16,6 +16,8 @@ The benchmark covers normal operation and nine Petrobras 3W event types. It comp
 
 **Sensor outage experiment.** [Compare all eight candidates](docs/sensor-outages.md) with and without the P-TPT pressure signal. The experimental winner flagged fewer normal windows but detected only four of 27 events. The default demo keeps the original model. You can use `--without-ptpt` during replay to simulate the outage with either model.
 
+**Early warning experiment.** [Compare event detection on new recordings](docs/event-study.md). This separate study expands training to 209 recordings and checks for overlapping time bins before scoring unused recordings. It keeps the demo model and the sensor outage experiment intact.
+
 ## Run the monitoring demo
 
 Use Docker with Compose v2 from the repository root. The first command builds a CPU image. The preparation job verifies 142 public recordings, fits the models and writes `artifacts/model.joblib` and `artifacts/metrics.json`. Training and serving use the same packages. Rebuild and retrain when upgrading from the first milestone.
