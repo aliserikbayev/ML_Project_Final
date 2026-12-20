@@ -32,6 +32,12 @@ EVENTS = {
     9: "Hydrate in service line",
 }
 STEP = 10
+# Numeric guard for overflow-scale sensor placeholders, independent of labels or split.
+MAX_MAGNITUDE = 1e15
+
+
+def clean_sensors(frame):
+    return frame.where(frame.abs() < MAX_MAGNITUDE)
 
 
 def manifest():
@@ -97,7 +103,7 @@ def fetch(source=None):
     rows = manifest()
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(lambda row: fetch_one(row, source), rows))
-    print(f"Verified {len(manifest())} Petrobras records from {PIN[:9]}")
+    print(f"Verified {len(rows)} Petrobras records from {PIN[:9]}")
 
 
 def read_record(row):
@@ -108,6 +114,7 @@ def read_record(row):
     # Sample the first available observation in each UTC 10-second bin.
     data = data.loc[~pd.Index(data.index // STEP).duplicated()]
     out = data.reindex(columns=[*SENSORS, "class"]).astype(float)
+    out[list(SENSORS)] = clean_sensors(out[list(SENSORS)])
     return out.replace([np.inf, -np.inf], np.nan)
 
 

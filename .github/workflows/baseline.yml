@@ -36,6 +36,8 @@ jobs:
           curl -fsS http://localhost:3000/api/ds/query -H 'Content-Type: application/json' \
             -d '{"from":"0","to":"2000000000000","queries":[{"refId":"A","datasource":{"uid":"well-db","type":"grafana-postgresql-datasource"},"format":"table","rawSql":"SELECT count(*) AS n FROM alerts","intervalMs":1000,"maxDataPoints":100}]}' \
             | jq -e '.results.A.frames[0].data.values[0][0] > 0'
+      - name: Verify all test streams against offline inference
+        run: docker compose exec -T api python - < tests/check_replay.py
       - name: Inspect failed services
         if: failure()
         run: docker compose logs --tail=60 api postgres grafana

@@ -11,6 +11,18 @@ import pandas as pd
 from .data import ARTIFACTS, SENSORS, manifest, read_record
 
 
+def send_batches(api, stream, well, frame, batch_size):
+    for start in range(0, len(frame), batch_size):
+        chunk = frame.iloc[start:start + batch_size]
+        readings = [dict(ts=int(ts), sensors={s: None if pd.isna(row[s]) else float(row[s])
+                                              for s in SENSORS}) for ts, row in chunk.iterrows()]
+        body = json.dumps(dict(well=well, readings=readings)).encode()
+        req = Request(f"{api.rstrip('/')}/streams/{stream}/batches/{start}", data=body,
+                      headers={"Content-Type": "application/json"})
+        with urlopen(req, timeout=120) as response:
+            yield json.load(response)
+
+
 def replay(args):
     options = [r for r in manifest() if r["split"] == "test"]
     if args.list:
@@ -39,23 +51,16 @@ def replay(args):
     print(f"Replaying {record['path']} as {stream}", flush=True)
     batch_size = 1 if args.pace else args.batch_size
     opened = 0
-    for start in range(0, len(frame), batch_size):
-        chunk = frame.iloc[start:start + batch_size]
-        readings = [dict(ts=int(ts), sensors={s: None if pd.isna(row[s]) else float(row[s])
-                                              for s in SENSORS}) for ts, row in chunk.iterrows()]
-        body = json.dumps(dict(well=record["well"], readings=readings)).encode()
-        req = Request(f"{args.api.rstrip('/')}/streams/{stream}/batches/{start}", data=body,
-                      headers={"Content-Type": "application/json"})
-        with urlopen(req, timeout=120) as response:
-            result = json.load(response)
+    query = urlencode({"var-stream": stream, "from": int(frame.index[0])*1000,
+                       "to": int(frame.index[-1])*1000})
+    print(f"Grafana: http://localhost:3000/d/well-replay/?{query}", flush=True)
+    for result in send_batches(args.api, stream, record["well"], frame, batch_size):
         for alert in result["alerts"]:
             print(f"{pd.to_datetime(alert['ts'], unit='s', utc=True)} | {alert['reason']}", flush=True)
             opened += 1
         if args.pace:
             time.sleep(args.pace)
-    query = urlencode({"var-stream": stream, "from": int(frame.index[0])*1000,
-                       "to": int(frame.index[-1])*1000})
-    print(f"{len(frame)} readings, {opened} alerts. Grafana: http://localhost:3000/d/well-replay/?{query}")
+    print(f"{len(frame)} readings, {opened} alerts.")
 
 
 if __name__ == "__main__":

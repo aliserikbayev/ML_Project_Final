@@ -5,11 +5,18 @@ import pytest
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.impute import SimpleImputer
 
-from wellmonitor.data import SENSORS
+from wellmonitor.data import SENSORS, clean_sensors
 from wellmonitor.evaluation import event_metrics, labels, tune
 from wellmonitor.features import FEATURES, HISTORY, window_features
 from wellmonitor.model import predict
 from wellmonitor.service import analyze
+
+
+def test_extreme_placeholders_are_missing_before_float32_conversion():
+    frame = pd.DataFrame({"P-PDG": [2.5e7, -3.4e38, 3.4e38, np.inf, np.nan]})
+    result = clean_sensors(frame)
+    assert result.iloc[0, 0] == 2.5e7
+    assert result.iloc[1:].isna().all().all()
 
 
 def test_all_transients_are_training_targets_but_missing_labels_stay_unknown():

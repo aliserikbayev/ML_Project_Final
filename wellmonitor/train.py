@@ -114,6 +114,7 @@ def run(track=False, full=False):
     valid = np.isin(vy, list(EVENTS))
     profiles = {"train": train_profile, "validation": val_profile}
     names = FULL if full else LIGHT
+    print("Development profile", train_profile, val_profile, flush=True)
     ARTIFACTS.mkdir(exist_ok=True)
     results = {}
     with tempfile.TemporaryDirectory(dir=ARTIFACTS) as directory:
