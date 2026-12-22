@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1150 466" width="1150" height="466" font-family="Arial, sans-serif">
+<title>Did the new models improve the alarm system?</title>
+<rect x="0" y="0" width="1150" height="466" fill="#ffffff"/>
+<text x="36" y="48" font-size="29" fill="#102a43" text-anchor="start" font-weight="700">Did the new models improve the alarm system?</text>
+<text x="36" y="80" font-size="17" fill="#476177" text-anchor="start" font-weight="400">Test results across 27 labeled events, 9 transitions and 238.35 hours of normal operation.</text>
+<text x="280" y="129" font-size="17" fill="#102a43" text-anchor="start" font-weight="700">Detected</text>
+<text x="495" y="129" font-size="17" fill="#102a43" text-anchor="start" font-weight="700">Correct type</text>
+<text x="710" y="129" font-size="17" fill="#102a43" text-anchor="start" font-weight="700">Early</text>
+<text x="925" y="129" font-size="17" fill="#102a43" text-anchor="start" font-weight="700">False alerts</text>
+<text x="36" y="170" font-size="17" fill="#102a43" text-anchor="start" font-weight="700">demo</text>
+<rect x="280" y="158" width="134" height="12" fill="#e0e8ee"/>
+<rect x="280" y="158" width="64.51851851851852" height="12" fill="#00796b"/>
+<text x="426" y="170" font-size="16" fill="#102a43" text-anchor="start" font-weight="700">13</text>
+<rect x="495" y="158" width="134" height="12" fill="#e0e8ee"/>
+<rect x="495" y="158" width="29.77777777777778" height="12" fill="#00796b"/>
+<text x="641" y="170" font-size="16" fill="#102a43" text-anchor="start" font-weight="700">6</text>
+<rect x="710" y="158" width="134" height="12" fill="#e0e8ee"/>
+<rect x="710" y="158" width="74.44444444444444" height="12" fill="#00796b"/>
+<text x="856" y="170" font-size="16" fill="#102a43" text-anchor="start" font-weight="700">5</text>
+<rect x="925" y="158" width="134" height="12" fill="#e0e8ee"/>
+<rect x="925" y="158" width="54.94" height="12" fill="#bf4a16"/>
+<text x="1071" y="170" font-size="16" fill="#102a43" text-anchor="start" font-weight="700">82</text>
+<text x="36" y="220" font-size="17" fill="#102a43" text-anchor="start" font-weight="400">retuned</text>
+<rect x="280" y="208" width="134" height="12" fill="#e0e8ee"/>
+<rect x="280" y="208" width="64.51851851851852" height="12" fill="#00796b"/>
+<text x="426" y="220" font-size="16" fill="#102a43" text-anchor="start" font-weight="700">13</text>
+<rect x="495" y="208" width="134" height="12" fill="#e0e8ee"/>
+<rect x="495" y="208" width="29.77777777777778" height="12" fill="#00796b"/>
+<text x="641" y="220" font-size="16" fill="#102a43" text-anchor="start" font-weight="700">6</text>
+<rect x="710" y="208" width="134" height="12" fill="#e0e8ee"/>
+<rect x="710" y="208" width="74.44444444444444" height="12" fill="#00796b"/>
+<text x="856" y="220" font-size="16" fill="#102a43" text-anchor="start" font-weight="700">5</text>
+<rect x="925" y="208" width="134" height="12" fill="#e0e8ee"/>
+<rect x="925" y="208" width="54.94" height="12" fill="#bf4a16"/>
+<text x="1071" y="220" font-size="16" fill="#102a43" text-anchor="start" font-weight="700">82</text>
+<text x="36" y="270" font-size="17" fill="#102a43" text-anchor="start" font-weight="400">equal_wells</text>
+<rect x="280" y="258" width="134" height="12" fill="#e0e8ee"/>
+<rect x="280" y="258" width="54.592592592592595" height="12" fill="#00796b"/>
+<text x="426" y="270" font-size="16" fill="#102a43" text-anchor="start" font-weight="700">11</text>
+<rect x="495" y="258" width="134" height="12" fill="#e0e8ee"/>
+<rect x="495" y="258" width="9.925925925925926" height="12" fill="#00796b"/>
+<text x="641" y="270" font-size="16" fill="#102a43" text-anchor="start" font-weight="700">2</text>
+<rect x="710" y="258" width="134" height="12" fill="#e0e8ee"/>
+<rect x="710" y="258" width="74.44444444444444" height="12" fill="#00796b"/>
+<text x="856" y="270" font-size="16" fill="#102a43" text-anchor="start" font-weight="700">5</text>
+<rect x="925" y="258" width="134" height="12" fill="#e0e8ee"/>
+<rect x="925" y="258" width="52.26" height="12" fill="#bf4a16"/>
+<text x="1071" y="270" font-size="16" fill="#102a43" text-anchor="start" font-weight="700">78</text>
+<text x="36" y="320" font-size="17" fill="#102a43" text-anchor="start" font-weight="400">relative</text>
+<rect x="280" y="308" width="134" height="12" fill="#e0e8ee"/>
+<rect x="280" y="308" width="4.962962962962963" height="12" fill="#00796b"/>
+<text x="426" y="320" font-size="16" fill="#102a43" text-anchor="start" font-weight="700">1</text>
+<rect x="495" y="308" width="134" height="12" fill="#e0e8ee"/>
+<text x="641" y="320" font-size="16" fill="#102a43" text-anchor="start" font-weight="700">0</text>
+<rect x="710" y="308" width="134" height="12" fill="#e0e8ee"/>
+<text x="856" y="320" font-size="16" fill="#102a43" text-anchor="start" font-weight="700">0</text>
+<rect x="925" y="308" width="134" height="12" fill="#e0e8ee"/>
+<rect x="925" y="308" width="5.36" height="12" fill="#bf4a16"/>
+<text x="1071" y="320" font-size="16" fill="#102a43" text-anchor="start" font-weight="700">8</text>
+<rect x="26" y="343" width="1098" height="44" fill="#eaf2f8"/>
+<text x="36" y="370" font-size="17" fill="#102a43" text-anchor="start" font-weight="700">relative_equal</text>
+<rect x="280" y="358" width="134" height="12" fill="#e0e8ee"/>
+<rect x="280" y="358" width="54.592592592592595" height="12" fill="#00796b"/>
+<text x="426" y="370" font-size="16" fill="#102a43" text-anchor="start" font-weight="700">11</text>
+<rect x="495" y="358" width="134" height="12" fill="#e0e8ee"/>
+<rect x="495" y="358" width="19.85185185185185" height="12" fill="#00796b"/>
+<text x="641" y="370" font-size="16" fill="#102a43" text-anchor="start" font-weight="700">4</text>
+<rect x="710" y="358" width="134" height="12" fill="#e0e8ee"/>
+<rect x="710" y="358" width="89.33333333333333" height="12" fill="#00796b"/>
+<text x="856" y="370" font-size="16" fill="#102a43" text-anchor="start" font-weight="700">6</text>
+<rect x="925" y="358" width="134" height="12" fill="#e0e8ee"/>
+<rect x="925" y="358" width="124.62" height="12" fill="#bf4a16"/>
+<text x="1071" y="370" font-size="16" fill="#102a43" text-anchor="start" font-weight="700">186</text>
+<text x="36" y="430" font-size="16" fill="#476177" text-anchor="start" font-weight="400">Highlight marks the validation choice. A shorter orange bar means fewer false alarms.</text>
+</svg>
