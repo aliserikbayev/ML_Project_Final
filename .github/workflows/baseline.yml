@@ -20,10 +20,17 @@ jobs:
         run: |
           docker compose build api
           docker compose run --rm prepare
+      - name: Validate sensor outages without changing the default model
+        run: |
+          sha256sum artifacts/model.joblib artifacts/metrics.json > "$RUNNER_TEMP/demo.sha256"
+          docker compose run --rm prepare python -m wellmonitor.train --robust
+          sha256sum -c "$RUNNER_TEMP/demo.sha256"
       - uses: actions/upload-artifact@v4
         with:
           name: comparison
-          path: artifacts/metrics.json
+          path: |
+            artifacts/metrics.json
+            artifacts/robustness/metrics.json
           if-no-files-found: error
       - name: Verify metrics and model retrieval in MLflow
         run: |
@@ -42,6 +49,75 @@ jobs:
             | jq -e '.results.A.frames[0].data.values[0][0] > 0'
       - name: Verify all test streams against offline inference
         run: docker compose exec -T api python - < tests/check_replay.py
+      - name: Verify the separate experimental model and outage explanations
+        env:
+          MONITOR_ARTIFACTS: ./artifacts/robustness
+        run: |
+          docker compose up -d --wait api
+          docker compose exec -T api python -m wellmonitor.replay --demo --without-ptpt --stream ci-outage
+          docker compose exec -T api python - < tests/check_replay.py
       - name: Inspect failed services
         if: failure()
         run: docker compose logs --tail=60 api postgres grafana
+  event-study:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      OMP_NUM_THREADS: 2
+      OPENBLAS_NUM_THREADS: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Fetch the expanded cohort
+        run: |
+          python -m pip install -r requirements-full.txt httpx
+          python -m wellmonitor.data --expanded
+      - name: Select on validation and evaluate unused recordings
+        run: |
+          python -m wellmonitor.event_study
+          cat artifacts/events/results.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: event-comparison
+          path: |
+            artifacts/events/metrics.json
+            artifacts/events/results.md
+          if-no-files-found: error
+      - name: Verify every fresh recording through FastAPI
+        run: python - < tests/check_event_replay.py
+  two-stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      OMP_NUM_THREADS: 2
+      OPENBLAS_NUM_THREADS: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Fetch the two-stage cohort
+        run: |
+          python -m pip install -r requirements-full.txt httpx
+          python -m wellmonitor.data --two-stage
+      - name: Evaluate the detector and conditional event classifier
+        run: |
+          python -m wellmonitor.two_stage
+          cat artifacts/two_stage/results.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: two-stage-comparison
+          path: |
+            artifacts/two_stage/metrics.json
+            artifacts/two_stage/results.md
+          if-no-files-found: error
+      - name: Check detection, event labels and explanations through FastAPI
+        run: python - --two-stage < tests/check_event_replay.py
+      - name: Verify MLflow metrics and two-stage model retrieval
+        run: |
+          python -m pip install 'mlflow>=3,<4'
+          python - --two-stage < tests/check_tracking.py

@@ -40,21 +40,39 @@ def clean_sensors(frame):
     return frame.where(frame.abs() < MAX_MAGNITUDE)
 
 
-def manifest():
-    with (ROOT / "data/manifest.csv").open() as file:
-        rows = list(csv.DictReader(file))
+def manifest(expanded=False, two_stage=False):
+    rows = []
+    files = ["manifest.csv"]
+    if expanded or two_stage:
+        files.append("event_additions.csv")
+    if two_stage:
+        files.append("flow_holdout.csv")
+    for name in files:
+        with (ROOT / "data" / name).open() as file:
+            extra = list(csv.DictReader(file))
+        if name == "flow_holdout.csv":
+            test_wells = {r["well"] for r in rows if r["split"] == "test"}
+            if any(r["split"] != "test" or r["well"] not in test_wells for r in extra):
+                raise ValueError("Flow check must use existing test wells only")
+        rows.extend(extra)
+    return validate_manifest(rows)
+
+
+def validate_manifest(rows):
     assignments = {}
     seen = set()
+    blobs = set()
     for row in rows:
         well, split = row["well"], row["split"]
         path = Path(row["path"])
-        if (split not in {"train", "validation", "test"} or path in seen
+        if (split not in {"train", "validation", "test"} or path in seen or row["git_blob"] in blobs
                 or path.parent != Path("dataset") / row["event"]
                 or path.name.split("_")[0] != well or int(row["event"]) not in EVENTS):
             raise ValueError(f"Invalid manifest row: {row}")
         if assignments.setdefault(well, split) != split:
             raise ValueError(f"Well present in more than one split: {well}")
         seen.add(path)
+        blobs.add(row["git_blob"])
     return rows
 
 
@@ -99,8 +117,8 @@ def fetch_one(row, source):
         tmp.unlink(missing_ok=True)
 
 
-def fetch(source=None):
-    rows = manifest()
+def fetch(source=None, expanded=False, two_stage=False):
+    rows = manifest(expanded, two_stage)
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(lambda row: fetch_one(row, source), rows))
     print(f"Verified {len(rows)} Petrobras records from {PIN[:9]}")
@@ -121,4 +139,7 @@ def read_record(row):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", type=Path, help="Local checkout of the pinned 3W release")
-    fetch(parser.parse_args().source)
+    parser.add_argument("--expanded", action="store_true", help="Include the event study recordings")
+    parser.add_argument("--two-stage", action="store_true", help="Include the flow holdout and expanded cohort")
+    args = parser.parse_args()
+    fetch(args.source, expanded=args.expanded, two_stage=args.two_stage)

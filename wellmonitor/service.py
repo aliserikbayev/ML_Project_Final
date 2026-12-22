@@ -66,7 +66,7 @@ def analyze(bundle, history, rows, active):
         frame = pd.DataFrame([r["sensors"] for r in combined],
                              index=[r["ts"] for r in combined], columns=SENSORS, dtype=float)
         frame = clean_sensors(frame)
-        x = window_features(frame)
+        x = window_features(frame, local=bundle.get('local', False))
         x = x.loc[x.index >= sampled[0]["ts"]].astype("float32")
         if len(x):
             scores, classes = predict(bundle, x)

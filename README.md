@@ -14,6 +14,12 @@ The benchmark covers normal operation and nine Petrobras 3W event types. It comp
 
 **Current result.** CatBoost opened a new alarm during 13 of 27 labeled events on the seven held-out wells and identified the correct type in six. Test macro-F1 was 0.087 across all ten classes. The replay demonstrates the monitoring workflow. The low recall for most event types limits its use on unfamiliar wells.
 
+**Sensor outage experiment.** [Compare all eight candidates](docs/sensor-outages.md) with and without the P-TPT pressure signal. The experimental winner flagged fewer normal windows but detected only four of 27 events. The default demo keeps the original model. You can use `--without-ptpt` during replay to simulate the outage with either model.
+
+**Early warning experiment.** [Compare event detection on new recordings](docs/event-study.md). This separate study expands training to 209 recordings and checks for overlapping time bins before scoring unused recordings. It keeps the demo model and the sensor outage experiment intact.
+
+**Two-stage experiment.** [Replay the anomaly detector and event classifier](docs/two-stage.md) to see why a window triggered an alert and why the model favored a particular event. The study compares readings with each well’s recent history. It writes a separate model and leaves the exam demo unchanged.
+
 ## Run the monitoring demo
 
 Use Docker with Compose v2 from the repository root. The first command builds a CPU image. The preparation job verifies 142 public recordings, fits the models and writes `artifacts/model.joblib` and `artifacts/metrics.json`. Training and serving use the same packages. Rebuild and retrain when upgrading from the first milestone.
@@ -79,4 +85,4 @@ The [manifest](data/manifest.csv) pins real records from [Petrobras 3W 2.0.0](ht
 
 A request can contain a single reading, for example `{"well":"WELL-00010","readings":[{"ts":1513620091,"sensors":{"P-PDG":12000000,"T-TPT":55.2}}]}`. Missing sensors may be omitted or encoded as null. Each stream belongs to one well and model version. Reusing a batch ID with identical data is safe. A conflicting retry or overlapping timestamp receives HTTP 409. A valid continuous window is required before a prediction appears.
 
-Run `pip install pytest httpx` and `python -m pytest -q` for the regression tests. CI additionally trains on the pinned recordings, checks all five MLflow runs and the saved model checksum, replays through the PostgreSQL-backed API, and queries the stored alerts through Grafana.
+Run `pip install pytest httpx` and `python -m pytest -q` for the regression tests. CI additionally trains on the pinned recordings, checks MLflow and model checksums for both training modes, verifies that experimental training leaves the default files intact, replays original and outage data through the PostgreSQL-backed API, and queries stored alerts through Grafana.

@@ -8,13 +8,26 @@ WINDOW = 6
 HISTORY = 60
 STATS = ("mean", "range", "slope_per_second", "coverage")
 CONTEXT = ("relative_std", "relative_shift", "relative_step", "reversal_rate")
+DEVIATIONS = ("mean_z", "last_z", "range_z", "trend_z")
+LOCAL = [f"{s}:{stat}" for s in SENSORS for stat in CONTEXT + DEVIATIONS]
+HISTORY_MEANS = [f"{s}:prior_mean" for s in SENSORS]
 LAGS = tuple(f"lag_{lag}" for lag in reversed(range(WINDOW)))
 FEATURES = [f"{s}:{stat}" for s in SENSORS for stat in STATS + CONTEXT]
 SEQUENCE = [f"{s}:{lag}" for s in SENSORS for lag in LAGS]
 MASKS = [f"{name}_observed" for name in SEQUENCE]
 
 
-def context_features(frame):
+def prior_stats(windows):
+    """Use at most 54 bins strictly before the current six, within one continuous run."""
+    prior = windows[:, :-WINDOW]
+    n = np.isfinite(prior).sum(axis=1)
+    mean = np.nansum(prior, axis=1) / np.maximum(n, 1)
+    variance = np.nansum((prior - mean[:, None]) ** 2, axis=1) / np.maximum(n, 1)
+    scale = np.maximum(np.sqrt(variance), np.maximum(np.abs(mean) * 1e-4, 1e-8))
+    return np.where(n >= WINDOW, mean, np.nan), np.where(n >= WINDOW, scale, np.nan)
+
+
+def context_features(frame, local=False):
     """Use only consecutive samples and compute identical stats across API batches."""
     elapsed = pd.Series(frame.index // STEP, index=frame.index)
     blocks = elapsed.diff().ne(1).cumsum().to_numpy()
@@ -27,6 +40,10 @@ def context_features(frame):
         block_ids = np.pad(blocks, (HISTORY - 1, 0), constant_values=-1)
         recent = np.lib.stride_tricks.sliding_window_view(block_ids, HISTORY)
         values_in_block = np.where(recent == blocks[:, None], windows, np.nan)
+        if local:
+            center, spread = prior_stats(values_in_block)
+            result[f"{sensor}:prior_mean"] = center
+            result[f"{sensor}:prior_scale"] = spread
         count = np.isfinite(values_in_block).sum(axis=1)
         mean = np.nansum(values_in_block, axis=1) / np.maximum(count, 1)
         scale = np.maximum(np.abs(mean), 1e-8)
@@ -44,11 +61,14 @@ def context_features(frame):
     return pd.DataFrame(result, index=frame.index)
 
 
-def window_features(frame):
+def window_features(frame, local=False):
     """Return only scorable window endpoints. A missing time bin breaks the window."""
     frame = frame.loc[~pd.Index(frame.index // STEP).duplicated(), list(SENSORS)]
+    columns = FEATURES + SEQUENCE + MASKS
+    if local:
+        columns += [c for c in LOCAL if c not in FEATURES] + HISTORY_MEANS
     if len(frame) < WINDOW:
-        return pd.DataFrame(columns=FEATURES + SEQUENCE + MASKS, dtype=float)
+        return pd.DataFrame(columns=columns, dtype=float)
     values = frame.to_numpy(dtype=float)
     windows = np.lib.stride_tricks.sliding_window_view(values, WINDOW, axis=0)
     times = np.lib.stride_tricks.sliding_window_view(frame.index.to_numpy(), WINDOW)
@@ -73,8 +93,16 @@ def window_features(frame):
     index = times[usable, -1]
     base_columns = [f"{s}:{stat}" for s in SENSORS for stat in STATS]
     summary = pd.DataFrame(result.reshape(len(times), -1)[usable], index=index, columns=base_columns)
-    context = context_features(frame).reindex(index)
+    context = context_features(frame, local=local).reindex(index)
     seq = pd.DataFrame(windows[usable].reshape(len(index), len(SEQUENCE)), index=index, columns=SEQUENCE)
     observed = seq.notna().astype(float)
     observed.columns = MASKS
-    return pd.concat([summary, context, seq, observed], axis=1)[FEATURES + SEQUENCE + MASKS]
+    result = pd.concat([summary, context, seq, observed], axis=1)
+    if local:
+        for s in SENSORS:
+            center, scale = result[f"{s}:prior_mean"], result[f"{s}:prior_scale"]
+            offsets = (result[f"{s}:mean"] - center, result[f"{s}:lag_0"] - center,
+                       result[f"{s}:range"], result[f"{s}:slope_per_second"] * STEP * (WINDOW - 1))
+            for stat, offset in zip(DEVIATIONS, offsets):
+                result[f"{s}:{stat}"] = (offset / scale).clip(-20, 20)
+    return result[columns]
