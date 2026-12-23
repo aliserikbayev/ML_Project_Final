@@ -1,5 +1,7 @@
 """Run from ML_Project_Final with python -m streamlit run streamlit_app.py."""
 import json
+import os
+from urllib.parse import urlencode
 import re
 import uuid
 from pathlib import Path
@@ -60,6 +62,74 @@ def example():
                 running=False, threshold=.65)
 
 
+def show_performance(metrics):
+    st.title("Model performance")
+    if metrics is None:
+        st.warning("Performance is unavailable until the API and the evaluation file match.")
+        return
+    selected = metrics["selected"]
+    test = metrics["models"][selected]["test"]
+    n = test["event_records"]
+    k = test["eligible_transitions"]
+    st.caption(f"Petrobras 3W · {selected} · {test['scored_labeled_windows']:,} labeled test windows "
+               f"· Model {metrics['model_sha256'][:12]}")
+    cards = [("Events detected", f"{n-test['missed_events']} / {n}"),
+             ("Correct event type", f"{test['correctly_typed_events']} / {n}"),
+             ("Early warnings", f"{test['early_openings']} / {k}" if k else "N/A"),
+             ("False alerts / normal h", f"{test['false_alerts_per_normal_well_hour']:.3f}")]
+    for col, (label, value) in zip(st.columns(4), cards):
+        col.metric(label, value)
+    st.caption("A new alert must open during the event. Early warnings occur during the labeled "
+               "transition, before the established phase. The suggested event type can still be wrong.")
+    st.subheader("Model comparison")
+    table = []
+    for name, scores in metrics["models"].items():
+        val, held = scores["validation"], scores["test"]
+        table.append({"Model": name + (" · served" if name == selected else ""),
+                      "Validation macro-F1": val["macro_f1"], "Test macro-F1": held["macro_f1"],
+                      "Test anomaly AP": held["anomaly_average_precision"],
+                      "Detected": held["event_records"] - held["missed_events"],
+                      "Correct type": held["correctly_typed_events"],
+                      "False alerts / h": held["false_alerts_per_normal_well_hour"]})
+    st.dataframe(pd.DataFrame(table).round(4), hide_index=True, use_container_width=True)
+    val = metrics["models"][selected]["validation"]
+    st.caption(f"Model selection used validation data. Macro-F1 covers {len(val['supported_labels'])} "
+               f"validation labels and {len(test['supported_labels'])} test labels.")
+    meter = np.asarray(test["confusion_matrix"])
+    positives = int(meter[1:, :].sum())
+    detected = int(meter[1:, 1:].sum())
+    typed = int(meter[1:, 1:].trace())
+    st.subheader("Where the model struggles")
+    st.write(f"Of {positives:,} abnormal windows, {detected:,} crossed the threshold. "
+             f"The model assigned the correct type to {typed:,} of those. "
+             "A single alert can count as a detected event even when many windows were missed.")
+    names = [f"{i} · {EVENTS.get(i, 'Class ' + str(i))}" for i in range(len(meter))]
+    share = 100 * meter / np.maximum(meter.sum(axis=1, keepdims=True), 1)
+    plot = go.Figure(go.Heatmap(z=share, x=[str(i) for i in range(len(meter))], y=names,
+                     customdata=meter, zmin=0, zmax=100, colorscale="Blues",
+                     hovertemplate="Actual %{y}<br>Predicted %{x}<br>%{customdata:,} windows (%{z:.2f}%)<extra></extra>",
+                     colorbar={"title": "Row %"}))
+    plot.update_layout(height=435, margin=dict(l=5, r=10, t=10, b=40),
+                       xaxis=dict(title="Predicted class", type="category"),
+                       yaxis=dict(autorange="reversed", automargin=True))
+    st.plotly_chart(plot, use_container_width=True, config={"displaylogo": False})
+    st.caption("Each row is an actual class. Column 0 contains windows classified as normal. "
+               "This research prototype needs independent validation before operational use.")
+
+
+def show_effects(parts, title):
+    st.markdown(f"**{title}**")
+    parts = sorted(parts, key=lambda p: p["contribution"])
+    effects = [p["contribution"]*100 for p in parts]
+    fig = go.Figure(go.Bar(x=effects, y=[p["sensor"] for p in parts], orientation="h",
+                           marker_color=[TEAL if e >= 0 else RED for e in effects],
+                           hovertemplate="%{y}  %{x:+.2f} pp<extra></extra>"))
+    fig.add_vline(x=0, line_color="#96a6b5", line_width=1)
+    fig.update_layout(height=235, margin=dict(l=10,r=20,t=10,b=40),
+                      xaxis_title="Contribution relative to the reference (percentage points)")
+    st.plotly_chart(fig, use_container_width=True, config={"displaylogo":False})
+
+
 def show_alerts(rows, key):
     st.subheader("Incident log")
     if not rows:
@@ -73,9 +143,15 @@ def show_alerts(rows, key):
                      format_func=lambda i: f"{table.iloc[i,0]}  ·  {table.iloc[i,1]}", key=key)
     a = rows[-1-n]
     st.write(a["reason"])
-    parts = a.get("attribution", {}).get("contributions", [])
+    attr = a.get("attribution") or {}
+    detector = attr.get("detection", {}).get("contributions", [])
+    if detector:
+        show_effects(detector, "Why the detector raised an alert")
+    parts = attr.get("contributions", [])
     if parts:
-        st.caption("Sensor contributions to the suggested event probability, in percentage points")
+        show_effects(parts, "Why the classifier suggested this event")
+        st.caption("Positive values raise the model score. Missing readings can also influence it. "
+                   "These values explain the prediction and cannot establish a physical cause.")
         details = pd.DataFrame(parts).rename(columns={"contribution":"Impact (pp)"})
         details["Impact (pp)"] *= 100
         st.dataframe(details, hide_index=True, use_container_width=True)
@@ -114,13 +190,15 @@ def plot(data, pred, threshold, channels):
     st.plotly_chart(fig, use_container_width=True, config={"displaylogo":False})
 
 
+matched = None
+public = os.getenv("WELLMONITOR_PUBLIC_BASE","").rstrip("/")
+grafana = public + "/grafana" if public else "http://127.0.0.1:3000"
 EVENTS = {}
 records, demo, model, setup = {}, None, None, ""
 with st.sidebar:
     st.markdown('<div class="brand">◈ WellMonitor</div>',unsafe_allow_html=True)
     st.caption("PETROBRAS 3W  /  OPERATIONS")
-    port = st.number_input("Local API port",1,65535,8000)
-    base = f"http://127.0.0.1:{port}"
+    base = os.getenv("WELLMONITOR_API_URL","http://127.0.0.1:8000").rstrip("/")
     try:
         health = get("/health", 2)
         if health.get("status") != "ready":
@@ -142,6 +220,7 @@ with st.sidebar:
         if model and report.get("model_sha256")==model:
             model_name = report["selected"]
             events = report["models"][model_name]["test"]["event_timing"]
+            matched = report
             matches = [e for e in events if e["first_alert_delay_s"] is not None and e["path"] in records]
             if matches:
                 demo = max(matches,key=lambda e:(e["correctly_typed_opening"],
@@ -151,7 +230,7 @@ with st.sidebar:
     st.divider()
     if "view_mode" not in state:
         state.view_mode = "Replay" if model and records else "Preview"
-    view = st.radio("Workspace",["Replay","Alert history","Preview"],
+    view = st.radio("Workspace",["Replay","Alert history","Model performance","Preview"],
                     key="view_mode")
     if view != "Replay" and "run" in state:
         state.run["running"] = False
@@ -186,10 +265,15 @@ with st.sidebar:
                     st.rerun()
                 run["speed"]=speed
     st.divider()
-    st.link_button("FastAPI docs ↗",base+"/docs")
+    st.link_button("Grafana ↗", grafana + "/")
+    if public:
+        st.link_button("Sign out", public + "/logout")
     st.caption("Research demo · Historical readings only")
 
 st.markdown('<div class="eyebrow">PRODUCTION ENGINEERING  /  WELL MONITORING</div>',unsafe_allow_html=True)
+if view=="Model performance":
+    show_performance(matched)
+    st.stop()
 if view=="Alert history":
     st.title("Alert history")
     st.caption("Look up incidents saved by FastAPI. Historical sensor curves are available during replay only.")
@@ -226,9 +310,9 @@ if view=="Preview":
     st.info("Preview · Synthetic signals and scores only. Select Replay to run the actual model.")
     run=example()
 elif "run" not in state:
-    st.info("Select a recording in the sidebar and click Start new replay. Each run writes a new stream to the local API.")
+    st.info("Select a recording in the sidebar and click Start new replay. Each run writes a new stream to the API.")
     if not model:
-        st.warning("Start FastAPI and check the local port.")
+        st.warning("Check the API connection or contact the project team.")
     if setup or not records:
         st.warning("Place streamlit_app.py next to compose.yaml in ML_Project_Final. "+setup)
     st.code("docker compose up -d --wait api",language="powershell")
@@ -306,6 +390,11 @@ def dashboard():
         for col,s,u in zip(st.columns(3)*2,SENSORS,UNITS):
             v=data[s].iloc[-1]/(1e6 if u=="MPa" else 1)
             col.metric(s,"—" if pd.isna(v) else f"{v:.5g} {u}")
+    if view == "Replay":
+        params = urlencode({"var-stream":run["stream"], "from":int(run["frame"].index[0])*1000,
+                            "to":int(run["frame"].index[pos-1])*1000 + 999})
+        st.link_button("Open this replay in Grafana ↗",
+                       grafana + "/d/well-replay/oil-well-replay?" + params)
     show_alerts(run["alerts"],run["stream"])
     if not run["running"]:
         export=data.join(pred) if not pred.empty else data

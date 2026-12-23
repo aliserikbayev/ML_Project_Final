@@ -1,0 +1,9 @@
+FROM python:3.12-slim
+WORKDIR /app
+ENV STREAMLIT_BROWSER_GATHER_USAGE_STATS=false
+COPY requirements-web.txt ./
+RUN pip install --no-cache-dir -r requirements-web.txt
+COPY wellmonitor wellmonitor
+COPY data/manifest.csv data/manifest.csv
+COPY streamlit_app.py ./
+CMD ["python", "-m", "streamlit", "run", "streamlit_app.py", "--server.headless=true", "--server.address=0.0.0.0", "--server.port=8501"]
