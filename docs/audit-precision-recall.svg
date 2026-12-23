@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 590" width="1100" height="590" font-family="Arial, sans-serif">
+<title>How well do the scores separate abnormal windows?</title>
+<rect x="0" y="0" width="1100" height="590" fill="#ffffff"/>
+<text x="36" y="48" font-size="29" fill="#102a43" text-anchor="start" font-weight="700">How well do the scores separate abnormal windows?</text>
+<text x="36" y="80" font-size="16" fill="#476177" text-anchor="start" font-weight="400">All seven test wells   /   Each point shows the highest precision at or above a given recall.</text>
+<rect x="90" y="500" width="580" height="1" fill="#d8e4ed"/>
+<rect x="90" y="140" width="1" height="360" fill="#d8e4ed"/>
+<text x="79" y="505" font-size="14" fill="#476177" text-anchor="end" font-weight="400">0%</text>
+<text x="90" y="526" font-size="14" fill="#476177" text-anchor="middle" font-weight="400">0%</text>
+<rect x="90" y="428" width="580" height="1" fill="#d8e4ed"/>
+<rect x="206" y="140" width="1" height="360" fill="#d8e4ed"/>
+<text x="79" y="433" font-size="14" fill="#476177" text-anchor="end" font-weight="400">20%</text>
+<text x="206" y="526" font-size="14" fill="#476177" text-anchor="middle" font-weight="400">20%</text>
+<rect x="90" y="356" width="580" height="1" fill="#d8e4ed"/>
+<rect x="322" y="140" width="1" height="360" fill="#d8e4ed"/>
+<text x="79" y="361" font-size="14" fill="#476177" text-anchor="end" font-weight="400">40%</text>
+<text x="322" y="526" font-size="14" fill="#476177" text-anchor="middle" font-weight="400">40%</text>
+<rect x="90" y="284" width="580" height="1" fill="#d8e4ed"/>
+<rect x="438" y="140" width="1" height="360" fill="#d8e4ed"/>
+<text x="79" y="289" font-size="14" fill="#476177" text-anchor="end" font-weight="400">60%</text>
+<text x="438" y="526" font-size="14" fill="#476177" text-anchor="middle" font-weight="400">60%</text>
+<rect x="90" y="212" width="580" height="1" fill="#d8e4ed"/>
+<rect x="554" y="140" width="1" height="360" fill="#d8e4ed"/>
+<text x="79" y="217" font-size="14" fill="#476177" text-anchor="end" font-weight="400">80%</text>
+<text x="554" y="526" font-size="14" fill="#476177" text-anchor="middle" font-weight="400">80%</text>
+<rect x="90" y="140" width="580" height="1" fill="#d8e4ed"/>
+<rect x="670" y="140" width="1" height="360" fill="#d8e4ed"/>
+<text x="79" y="145" font-size="14" fill="#476177" text-anchor="end" font-weight="400">100%</text>
+<text x="670" y="526" font-size="14" fill="#476177" text-anchor="middle" font-weight="400">100%</text>
+<text x="90" y="123" font-size="15" fill="#102a43" text-anchor="start" font-weight="700">Precision</text>
+<text x="380" y="559" font-size="15" fill="#102a43" text-anchor="middle" font-weight="700">Recall</text>
+<path d="M90 234.1 h580" stroke="#476177" stroke-width="2" stroke-dasharray="6,6"/>
+<polyline points="90,140.0 119,223.2 148,223.2 177,223.2 206,223.2 235,223.2 264,223.2 293,223.2 322,223.2 351,223.2 380,223.2 409,223.2 438,223.2 467,223.2 496,223.2 525,223.2 554,223.2 583,223.9 612,226.6 641,229.7 670,234.1" fill="none" stroke="#bf4a16" stroke-width="3"/>
+<rect x="732" y="172" width="20" height="5" fill="#bf4a16"/>
+<text x="764" y="184" font-size="18" fill="#bf4a16" text-anchor="start" font-weight="700">relative_equal</text>
+<text x="764" y="213" font-size="16" fill="#102a43" text-anchor="start" font-weight="400">Average precision   0.711</text>
+<polyline points="90,140.0 119,224.4 148,227.5 177,227.5 206,227.5 235,227.5 264,227.5 293,227.5 322,227.5 351,227.5 380,227.5 409,227.5 438,227.5 467,227.5 496,227.5 525,227.5 554,227.5 583,227.5 612,227.5 641,227.5 670,233.3" fill="none" stroke="#00796b" stroke-width="3"/>
+<rect x="732" y="265" width="20" height="5" fill="#00796b"/>
+<text x="764" y="277" font-size="18" fill="#00796b" text-anchor="start" font-weight="700">demo</text>
+<text x="764" y="306" font-size="16" fill="#102a43" text-anchor="start" font-weight="400">Average precision   0.736</text>
+<text x="732" y="373" font-size="18" fill="#476177" text-anchor="start" font-weight="700">Constant score</text>
+<text x="732" y="403" font-size="16" fill="#102a43" text-anchor="start" font-weight="400">Abnormal share   0.739</text>
+<text x="732" y="468" font-size="15" fill="#476177" text-anchor="start" font-weight="400">AP uses all original scores.</text>
+<text x="732" y="493" font-size="15" fill="#476177" text-anchor="start" font-weight="400">The plot samples recall every 5%.</text>
+</svg>
